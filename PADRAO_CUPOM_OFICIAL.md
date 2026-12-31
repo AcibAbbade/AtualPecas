@@ -163,6 +163,7 @@ Início:            GS F9 20 31  +  ESC @
 Corpo:             ESC t 04 (CP860)  +  ESC M 0  +  DC2 (0x12)  + texto com \n (cp860)
 Título:            ESC a 1 + ESC M 0 + ESC E 1 + GS ! 0x11 + "ATUAL PECAS\n"
                    + GS ! 0x00 + ESC E 0 + ESC a 0
+Cabeçalho:         ESC a 1 + texto (endereço/VIA/PEDIDO) + "\n" + ESC a 0
 Corte parcial:     GS V 1 (1D 56 01)
 Corte total:       GS V 0 (1D 56 00)
 ```

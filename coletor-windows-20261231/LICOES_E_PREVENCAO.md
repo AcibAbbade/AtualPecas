@@ -75,6 +75,7 @@ A acentuação errada (`Balcão`/`ã`) pode ter **duas causas independentes**. A
 
 ## 8. Checklist anti-regressão (obrigatório antes de considerar pronto)
 - [ ] `parse` do `.ps1` OK em PowerShell (parser) e `py_compile`/`node --check` OK.
+- [ ] Cabeçalho centralizado por hardware (`ESC a 1`/`ESC a 0`) em título, endereço, VIA e PEDIDO; corpo à esquerda com 2 espaços.
 - [ ] Renderizador do agente gerando o vetor de teste com SHA-256 e tamanho esperados (seção 2.3); contém `ESC t 04` em cada via e `Balcão` em CP860.
 - [ ] `ApiCall` lê resposta UTF-8 explicitamente (nunca `Invoke-WebRequest.Content` sem charset no PS 5.1).
 - [ ] Teste de fila com backup: pedido 183 (ou treino) sai em **2 vias físicas**, conferindo `Balcão`, valores, cortes e título; **não** aceitar apenas `spooled` sem papel.
