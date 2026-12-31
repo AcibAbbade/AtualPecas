@@ -39,7 +39,7 @@ Sem esse comando os comandos de tamanho de fonte (`GS !`) não funcionam.
 | **Título ATUAL PECAS** | Font A clássica + **negrito** + **2x2** + centralizado | `ESC M 0`, `ESC E 1`, `GS ! 0x11`, `ESC a 1`, texto `ATUAL PECAS`, depois `GS ! 0x00`, `ESC E 0`, `ESC a 0` |
 | **Corpo do cupom** | **Font A normal (fonte comercial clássica) + CP860** | `ESC t 04` seleciona **CP860 (Portuguese)**, `ESC M 0`, `DC2` (`0x12`) cancela condensado; texto codificado em **CP860** (sem isso a impressora fica em CP850 e `ã`/`ç` saem trocados) |
 | Largura do corpo | **40 colunas + 2 espaços de margem esquerda = 42 posições** | 42 colunas cabem com folga em 80 mm na Font A normal |
-| Centralização | Feita por espaços no texto (não usa alinhamento global) | Largura W=40; margem esquerda fixa de 2 espaços |
+| Centralização | **Cabeçalho por hardware (`ESC a 1`)** e reset `ESC a 0` após cada linha | Título, endereço (2 linhas), `VIA`, faixa de teste e `PEDIDO` usam `ESC a 1` (centralizados na mesma largura de 42 colunas); corpo continua à esquerda com margem fixa de 2 espaços |
 | Valores | Alinhados à direita na coluna 40 (do conteúdo) | item e valor **sempre na mesma linha** |
 | Corte entre vias | **Corte parcial** `GS V 1` (1D 56 01) | deixa pequeno ponto unido |
 | Corte no final | **Corte total** `GS V 0` (1D 56 00) | separa da bobina |
@@ -55,17 +55,17 @@ Sem esse comando os comandos de tamanho de fonte (`GS !`) não funcionam.
 - **Acentuação (dois pontos obrigatórios):**
   1. A impressora inicia em CP850; o cupom precisa enviar `ESC t 04` (CP860) no início do corpo de **cada via** e codificar o texto em CP860. Sem isso, `Balcão`/`ã` saem trocados.
   2. O agente deve ler o JSON da API como **UTF-8 explícito** (no Windows PowerShell 5.1, `Invoke-WebRequest` pode decodificar JSON sem charset como Latin-1 e gerar mojibake antes de codificar). O agente v20261231.7 usa `HttpWebRequest` + `StreamReader` UTF-8.
-  - Teste conhecido (pedido 183): 1373 bytes, SHA-256 `687789ee1fbfa64732661947f703f000375657b0133a22e074b79c4321f564fd`; `1B 74 04` no início de cada via.
+  - Teste conhecido (pedido 183, v20261231.8 com cabeçalho centralizado): **1337 bytes**, SHA-256 `f0bb87bc892c2cab37e71a83669c1ab5e66996bc3b1e1a84a58674997ac8854a`; `1B 74 04` no início de cada via e `ESC a 1` (`1B 61 01`) nas linhas do cabeçalho.
 
 ## 4. Estrutura oficial do cupom (linha a linha)
 
 ```
-[linha 1]  ATUAL PECAS                                   ← título 2x2 negrito centralizado
-[linha 2]  Rua Quinze de Novembro, 377 - Centro          ← centralizado
-[linha 3]  Sao Jose dos Campos/SP CEP 12210-070          ← centralizado
-[linha 4]  VIA CLIENTE                                   ← centralizado (na 2ª via: VIA LOJA)
+[linha 1]  ATUAL PECAS                                   ← título 2x2 negrito centralizado (ESC a 1)
+[linha 2]  Rua Quinze de Novembro, 377 - Centro          ← centralizado por hardware (ESC a 1)
+[linha 3]  Sao Jose dos Campos/SP CEP 12210-070          ← centralizado por hardware (ESC a 1)
+[linha 4]  VIA CLIENTE                                   ← centralizado por hardware (ESC a 1; 2ª via: VIA LOJA)
 [linha 5]  ----------------------------------------      ← 40 traços
-[linha 6]  PEDIDO <número do pedido>                     ← centralizado
+[linha 6]  PEDIDO <número do pedido>                     ← centralizado por hardware (ESC a 1)
 [linha 7]  Data: <dd/mm/aaaa hh:mm>
 [linha 8]  Cliente: <nome do cliente>
 [linha 9]  ----------------------------------------

@@ -27,7 +27,7 @@
 
 
 ## Resultado final — agente nativo e seleção pelo painel (31/12/2026)
-- Agente Windows atual: **v20261231.7** em `%LOCALAPPDATA%\AtualPecas\Agente` (instalado pelo botão **Baixar agente Windows**; auto-atualização validada de .2→.3→.4→.5→.6→.7 sem ação no PC).
+- Agente Windows atual: **v20261231.8** em `%LOCALAPPDATA%\AtualPecas\Agente` (instalado pelo botão **Baixar agente Windows**; auto-atualização validada de .2→.3→.4→.5→.6→.7→.8 sem ação no PC).
 - Painel **Agente de impressão → Computador coletor**: lista o computador `DESKTOP-R7R6ECC` (station `57a140bc-4820-43fe-ac71-b8f34ca52ab9`) e reconhece:
   - `MP-4200 TH` — porta `Bematech_COM3:` — **Padrão do Windows** (driver Bematech 4.0.1.36025 / serviço `bematech-usbcom`);
   - `Bematech MP-4200 TH (COM3)` — USB / Serial (`USB\VID_0B1B&PID_0003`, COM3 115200 8N1).
@@ -52,3 +52,8 @@
 - Teste do pedido 183 (`Consumidor Balcão WA4`) impresso em 2 vias pela COM3 na v20261231.7.
 - Vetor de bytes com CP860: 1373 bytes, SHA-256 `687789ee1fbfa64732661947f703f000375657b0133a22e074b79c4321f564fd`; contém `1B 74 04` em cada via e `ã` = `0x84` (CP860).
 - Consolidado em `coletor-windows-20261231/LICOES_E_PREVENCAO.md` (checklist anti-regressão).
+
+
+## Cabeçalho centralizado (v20261231.8)
+- Título, endereço, VIA, faixa de teste e PEDIDO passaram a usar centralização por hardware (`ESC a 1` / `1B 61 01`) e reset `ESC a 0` após cada linha; o corpo continua à esquerda com 2 espaços de margem.
+- Vetor de teste do pedido 183 (v20261231.8): **1337 bytes**, SHA-256 `f0bb87bc892c2cab37e71a83669c1ab5e66996bc3b1e1a84a58674997ac8854a`; agente atualizado automaticamente e cupom impresso em 2 vias pela COM3.

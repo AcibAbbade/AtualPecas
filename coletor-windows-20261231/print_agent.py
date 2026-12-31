@@ -30,7 +30,7 @@ from . import windows_collector as win
 router = APIRouter(prefix="/api/print-agent")
 logger = logging.getLogger(__name__)
 SESSION = "atual-04"
-AGENT_VERSION = "20261231.7"
+AGENT_VERSION = "20261231.8"
 RECEIVER_HOST = "waha"
 SETTING = "print_agent_settings"
 RECEIVER_SETTING = "print_agent_receiver"

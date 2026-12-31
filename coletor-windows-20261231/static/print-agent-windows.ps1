@@ -11,7 +11,7 @@ if ($ResultFile) { try { [IO.File]::WriteAllText($ResultFile, 'INICIADO') } catc
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$script:AgentVersion = '20261231.7'
+$script:AgentVersion = '20261231.8'
 $script:ScriptPath = $PSCommandPath
 if (-not $script:ScriptPath) { $script:ScriptPath = $MyInvocation.MyCommand.Path }
 if (-not $script:ScriptPath) { $script:ScriptPath = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Definition) 'agente.ps1' }
@@ -87,16 +87,16 @@ function GetBodyLines($payload) {
 
   $lines = New-Object System.Collections.Generic.List[string]
   $lines.Add('<<TITLE>>')
-  $lines.Add((CenterStr 'Rua Quinze de Novembro, 377 - Centro' $W))
-  $lines.Add((CenterStr 'Sao Jose dos Campos/SP CEP 12210-070' $W))
+  $lines.Add('<<CENTER>>Rua Quinze de Novembro, 377 - Centro')
+  $lines.Add('<<CENTER>>Sao Jose dos Campos/SP CEP 12210-070')
   $lines.Add(('-' * $W))
   if ($training) {
-    $lines.Add((CenterStr '*** TESTE - SEM VALOR COMERCIAL ***' $W))
+    $lines.Add('<<CENTER>>*** TESTE - SEM VALOR COMERCIAL ***')
     $lines.Add(('-' * $W))
   }
   $number = 'TESTE'
   if ($null -ne $order -and $null -ne $order.order_number) { $number = [string]$order.order_number }
-  $lines.Add((CenterStr ('PEDIDO ' + $number) $W))
+  $lines.Add('<<CENTER>>PEDIDO ' + $number)
   if ($dataStr) { $lines.Add(('Data: ' + $dataStr)) }
   $customer = 'Nao informado'
   if ($null -ne $order -and $order.customer_name) { $customer = [string]$order.customer_name }
@@ -139,10 +139,12 @@ function GetBodyLines($payload) {
 function GetViaText($payload, [string]$label) {
   $W = 40
   $lines = GetBodyLines $payload
-  $lines.Insert(3, (CenterStr ('VIA ' + $label) $W))
+  $lines.Insert(3, ('<<CENTER>>VIA ' + $label))
   $out = @()
   foreach ($line in $lines) {
-    if ($line) { $out += ('  ' + $line) } else { $out += '' }
+    if (-not $line) { $out += '' }
+    elseif ($line.StartsWith('<<')) { $out += $line }
+    else { $out += ('  ' + $line) }
   }
   return (($out -join "`n") + "`n")
 }
@@ -160,6 +162,14 @@ function EncodeSegment([string]$text) {
       $ms.Write($title, 0, $title.Length)
       $tail = [byte[]](0x1D,0x21,0x00,0x1B,0x45,0x00,0x1B,0x61,0x00)
       $ms.Write($tail, 0, $tail.Length)
+    } elseif ($line.Trim().StartsWith('<<CENTER>>')) {
+      $text = $line.Trim().Substring(10)
+      $align = [byte[]](0x1B,0x61,0x01)
+      $ms.Write($align, 0, $align.Length)
+      $bytes = $script:Cp860.GetBytes($text + "`n")
+      $ms.Write($bytes, 0, $bytes.Length)
+      $left = [byte[]](0x1B,0x61,0x00)
+      $ms.Write($left, 0, $left.Length)
     } else {
       $bytes = $script:Cp860.GetBytes($line + "`n")
       $ms.Write($bytes, 0, $bytes.Length)
