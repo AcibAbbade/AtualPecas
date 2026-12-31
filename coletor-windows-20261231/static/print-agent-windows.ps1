@@ -11,7 +11,7 @@ if ($ResultFile) { try { [IO.File]::WriteAllText($ResultFile, 'INICIADO') } catc
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$script:AgentVersion = '20261231.6'
+$script:AgentVersion = '20261231.7'
 $script:ScriptPath = $PSCommandPath
 if (-not $script:ScriptPath) { $script:ScriptPath = $MyInvocation.MyCommand.Path }
 if (-not $script:ScriptPath) { $script:ScriptPath = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Definition) 'agente.ps1' }
@@ -340,30 +340,44 @@ function SetDiagnostic([string]$message) {
 
 function ApiCall([string]$method, [string]$path, $body = $null) {
   $uri = $script:BaseUrl.TrimEnd('/') + $path
-  $params = @{
-    Uri = $uri
-    Method = $method
-    Headers = $script:Headers
-    TimeoutSec = 15
-    UseBasicParsing = $true
+  $request = [System.Net.HttpWebRequest][System.Net.WebRequest]::Create($uri)
+  $request.Method = $method
+  $request.Timeout = 15000
+  $request.ReadWriteTimeout = 15000
+  $request.Accept = 'application/json'
+  $request.UserAgent = 'AtualPecasAgente/20261231.7'
+  if ($script:Headers -and $script:Headers.ContainsKey('Authorization')) {
+    $request.Headers['Authorization'] = [string]$script:Headers['Authorization']
   }
   if ($null -ne $body) {
     $json = ($body | ConvertTo-Json -Depth 8 -Compress)
-    $params.ContentType = 'application/json'
-    $params.Body = [Text.Encoding]::UTF8.GetBytes($json)
+    [byte[]]$payloadBytes = [Text.Encoding]::UTF8.GetBytes($json)
+    $request.ContentType = 'application/json; charset=utf-8'
+    $request.ContentLength = $payloadBytes.Length
+    $reqStream = $request.GetRequestStream()
+    try { $reqStream.Write($payloadBytes, 0, $payloadBytes.Length) } finally { $reqStream.Close() }
   }
   try {
-    $resp = Invoke-WebRequest @params
-    if ([string]::IsNullOrWhiteSpace($resp.Content)) { return $null }
-    return ($resp.Content | ConvertFrom-Json)
+    $response = $request.GetResponse()
+    try {
+      $reader = New-Object System.IO.StreamReader($response.GetResponseStream(), [Text.Encoding]::UTF8)
+      $content = $reader.ReadToEnd()
+      $reader.Close()
+    } finally {
+      $response.Close()
+    }
+    if ([string]::IsNullOrWhiteSpace($content)) { return $null }
+    return ($content | ConvertFrom-Json)
   } catch [System.Net.WebException] {
     $status = 0
     $detail = $_.Exception.Message
     try {
       if ($_.Exception.Response) {
         $status = [int]$_.Exception.Response.StatusCode
-        $reader = New-Object System.IO.StreamReader($_.Exception.Response.GetResponseStream())
+        $reader = New-Object System.IO.StreamReader($_.Exception.Response.GetResponseStream(), [Text.Encoding]::UTF8)
         $detail = $reader.ReadToEnd()
+        $reader.Close()
+        $_.Exception.Response.Close()
       }
     } catch { }
     throw ('HTTP ' + $status + ': ' + $detail)

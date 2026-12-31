@@ -171,7 +171,7 @@ Ver `ESPEC_WIN_APP.md` (especificação v1.0). Resumo:
   Botões: **Usar como coletor**, **Usar padrão do Windows**, **Atualizar computadores**, **Pausar impressão**. Trocar de computador = um clique; o antigo para de retirar cupons e o novo assume sem reinstalar/configurar nada.
 - **Impressão:** layout oficial (2 vias, ESC/POS); o agente imprime em processo filho isolado (timeout 20 s) e tenta automaticamente o alvo selecionado e o fallback COM ↔ fila do Windows. Erros vão para o diagnóstico exibido no painel (`environment`/`diagnostics`).
 - **Validado fisicamente:** pedido 183 pela COM3 serial e pela impressora padrão do Windows; banco restaurado após cada teste.
-- **Arquivos/rollback:** `coletor-windows-20261231/DEPLOY_ROLLBACK.md`; backups em `/home/backups/atualpecas/coletor-windows-panel-20261231/`.
+- **Arquivos/rollback/lições:** `coletor-windows-20261231/DEPLOY_ROLLBACK.md` e `coletor-windows-20261231/LICOES_E_PREVENCAO.md` (checklist anti-regressão); backups em `/home/backups/atualpecas/coletor-windows-panel-20261231/`.
 
 ## 8. Pontos ainda pendentes (não implementados)
 

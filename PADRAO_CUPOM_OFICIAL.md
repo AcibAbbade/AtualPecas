@@ -52,7 +52,10 @@ Sem esse comando os comandos de tamanho de fonte (`GS !`) não funcionam.
 > - Corte correto no modo atual (ESC/POS ativo): **`GS V 1` (parcial) / `GS V 0` (total)**.
 > - Tamanho de fonte correto: **`GS ! n`** com `n=0x11` (2x2) apenas com o modo ESC/POS ativado via `GS F9 20 31`.
 > - Fonte condensada (Font B / `ESC M 1` ou `SI 0x0F`) foi testada mas o padrão aprovado é **Font A normal** com 40+2 colunas.
-- **Acentuação:** a impressora inicia em CP850; o cupom precisa enviar `ESC t 04` (CP860) antes do corpo de cada via e codificar o texto em CP860. Sem isso, palavras como `Balcão` saem com caracteres trocados.
+- **Acentuação (dois pontos obrigatórios):**
+  1. A impressora inicia em CP850; o cupom precisa enviar `ESC t 04` (CP860) no início do corpo de **cada via** e codificar o texto em CP860. Sem isso, `Balcão`/`ã` saem trocados.
+  2. O agente deve ler o JSON da API como **UTF-8 explícito** (no Windows PowerShell 5.1, `Invoke-WebRequest` pode decodificar JSON sem charset como Latin-1 e gerar mojibake antes de codificar). O agente v20261231.7 usa `HttpWebRequest` + `StreamReader` UTF-8.
+  - Teste conhecido (pedido 183): 1373 bytes, SHA-256 `687789ee1fbfa64732661947f703f000375657b0133a22e074b79c4321f564fd`; `1B 74 04` no início de cada via.
 
 ## 4. Estrutura oficial do cupom (linha a linha)
 

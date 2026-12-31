@@ -1,4 +1,4 @@
-# Coletor Windows — Deploy, operação e rollback (v20261231.6)
+# Coletor Windows — Deploy, operação e rollback (v20261231.7)
 
 ## Arquitetura
 - Agente PowerShell instalado em cada PC Windows candidato em `%LOCALAPPDATA%\AtualPecas\Agente` (agente.ps1, config.json, station.txt).
@@ -69,5 +69,7 @@ Cópias versionadas neste diretório: `print_agent.py`, `windows_collector.py`, 
 - `environment`: relatório coletado pelo agente (portas COM, PnP, driver, fila Windows, jobs, eventos).
 
 
-## Acentuação (v20261231.6)
+## Acentuação (v20261231.7)
 - Cada via envia `ESC t 04` (seleciona CP860 — Portuguese) antes do corpo e codifica o texto em CP860. A impressora inicia em CP850; sem o comando, `Balcão`/`ã`/`ç` saem trocados.
+- O agente lê a resposta JSON como UTF-8 explícito (`HttpWebRequest` + `StreamReader` UTF-8) e envia JSON em UTF-8; sem isso o PowerShell 5.1 pode gerar mojibake antes de imprimir.
+- Ver checklist completo em `LICOES_E_PREVENCAO.md`.

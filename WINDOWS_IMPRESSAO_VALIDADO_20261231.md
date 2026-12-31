@@ -27,7 +27,7 @@
 
 
 ## Resultado final — agente nativo e seleção pelo painel (31/12/2026)
-- Agente Windows atual: **v20261231.5** em `%LOCALAPPDATA%\AtualPecas\Agente` (instalado pelo botão **Baixar agente Windows**; auto-atualização validada de .2→.3→.4→.5 sem ação no PC).
+- Agente Windows atual: **v20261231.7** em `%LOCALAPPDATA%\AtualPecas\Agente` (instalado pelo botão **Baixar agente Windows**; auto-atualização validada de .2→.3→.4→.5→.6→.7 sem ação no PC).
 - Painel **Agente de impressão → Computador coletor**: lista o computador `DESKTOP-R7R6ECC` (station `57a140bc-4820-43fe-ac71-b8f34ca52ab9`) e reconhece:
   - `MP-4200 TH` — porta `Bematech_COM3:` — **Padrão do Windows** (driver Bematech 4.0.1.36025 / serviço `bematech-usbcom`);
   - `Bematech MP-4200 TH (COM3)` — USB / Serial (`USB\VID_0B1B&PID_0003`, COM3 115200 8N1).
@@ -44,3 +44,11 @@
 - Sintoma: letras como `ã` em `Balcão` saíam estranhas porque a impressora permanecia em **CP850** enquanto o cupom era codificado em **CP860**.
 - Correção: comando **`ESC t 04`** (seleciona CP860) incluído no início do corpo de cada via (antes de `ESC M 0` + `DC2`), mantendo o texto em CP860.
 - Publicado como agente **v20261231.6**; auto-atualização aplicada no notebook sem ação manual; cupom do pedido 183 (`Consumidor Balcão WA4`) impresso em 2 vias pela COM3 para conferência.
+
+
+## Correção definitiva de acentuação/UTF-8 (v20261231.7)
+- Além do `ESC t 04` (CP860, v20261231.6), o agente passou a ler a resposta JSON da API como **UTF-8 explícito** (`HttpWebRequest` + `StreamReader` UTF-8), evitando mojibake do PowerShell 5.1 (`Balcão` → `BalcÃ£o`) antes da codificação.
+- Requisições do agente também enviam JSON em UTF-8 (`application/json; charset=utf-8`).
+- Teste do pedido 183 (`Consumidor Balcão WA4`) impresso em 2 vias pela COM3 na v20261231.7.
+- Vetor de bytes com CP860: 1373 bytes, SHA-256 `687789ee1fbfa64732661947f703f000375657b0133a22e074b79c4321f564fd`; contém `1B 74 04` em cada via e `ã` = `0x84` (CP860).
+- Consolidado em `coletor-windows-20261231/LICOES_E_PREVENCAO.md` (checklist anti-regressão).
