@@ -36,7 +36,7 @@ Sem esse comando os comandos de tamanho de fonte (`GS !`) não funcionam.
 
 | Elemento | Fonte / comando | Detalhe |
 |---|---|---|
-| **Título ATUAL PECAS** | Font A clássica + **negrito** + **2x2** + centralizado | `ESC M 0`, `ESC E 1`, `GS ! 0x11`, `ESC a 1`, texto `ATUAL PECAS`, depois `GS ! 0x00`, `ESC E 0`, `ESC a 0` |
+| **Título ATUAL PECAS** | Font A clássica + **negrito** + **2x2** + centralizado por espaços | `ESC a 0`, `ESC M 0`, `ESC E 1`, `GS ! 0x11`, **5 espaços + `ATUAL PECAS`** (11 chars + 10 espaços = 21 colunas 2x2), depois `GS ! 0x00`, `ESC E 0`, `ESC a 0`, **uma linha em branco `\n`** antes do endereço |
 | **Corpo do cupom** | **Font A normal (fonte comercial clássica) + CP860** | `ESC t 04` seleciona **CP860 (Portuguese)**, `ESC M 0`, `DC2` (`0x12`) cancela condensado; texto codificado em **CP860** (sem isso a impressora fica em CP850 e `ã`/`ç` saem trocados) |
 | Largura do corpo | **40 colunas + 2 espaços de margem esquerda = 42 posições** | 42 colunas cabem com folga em 80 mm na Font A normal |
 | Centralização | **Cabeçalho por hardware (`ESC a 1`)** e reset `ESC a 0` após cada linha | Título, endereço (2 linhas), `VIA`, faixa de teste e `PEDIDO` usam `ESC a 1` (centralizados na mesma largura de 42 colunas); corpo continua à esquerda com margem fixa de 2 espaços |
@@ -55,17 +55,19 @@ Sem esse comando os comandos de tamanho de fonte (`GS !`) não funcionam.
 - **Acentuação (dois pontos obrigatórios):**
   1. A impressora inicia em CP850; o cupom precisa enviar `ESC t 04` (CP860) no início do corpo de **cada via** e codificar o texto em CP860. Sem isso, `Balcão`/`ã` saem trocados.
   2. O agente deve ler o JSON da API como **UTF-8 explícito** (no Windows PowerShell 5.1, `Invoke-WebRequest` pode decodificar JSON sem charset como Latin-1 e gerar mojibake antes de codificar). O agente v20261231.7 usa `HttpWebRequest` + `StreamReader` UTF-8.
-  - Teste conhecido (pedido 183, v20261231.8 com cabeçalho centralizado): **1337 bytes**, SHA-256 `f0bb87bc892c2cab37e71a83669c1ab5e66996bc3b1e1a84a58674997ac8854a`; `1B 74 04` no início de cada via e `ESC a 1` (`1B 61 01`) nas linhas do cabeçalho.
+  - Teste conhecido (pedido 183, v20261231.8 com cabeçalho centralizado): 1337 bytes, SHA-256 `f0bb87bc892c2cab37e71a83669c1ab5e66996bc3b1e1a84a58674997ac8854a`.
+  - **v20261231.9 (título com 5 espaços centralizado em 21 colunas + linha em branco):** **1349 bytes**, SHA-256 `d9ce418e56b332863f8b1213706ae6119c9a178f391f21548e394dca6a772fa0`.
 
 ## 4. Estrutura oficial do cupom (linha a linha)
 
 ```
-[linha 1]  ATUAL PECAS                                   ← título 2x2 negrito centralizado (ESC a 1)
-[linha 2]  Rua Quinze de Novembro, 377 - Centro          ← centralizado por hardware (ESC a 1)
-[linha 3]  Sao Jose dos Campos/SP CEP 12210-070          ← centralizado por hardware (ESC a 1)
-[linha 4]  VIA CLIENTE                                   ← centralizado por hardware (ESC a 1; 2ª via: VIA LOJA)
-[linha 5]  ----------------------------------------      ← 40 traços
-[linha 6]  PEDIDO <número do pedido>                     ← centralizado por hardware (ESC a 1)
+[linha 1]       ATUAL PECAS                              ← título 2x2 negrito, 5 espaços (centralizado em 21 colunas)
+[linha 2]                                                ← uma linha em branco
+[linha 3]  Rua Quinze de Novembro, 377 - Centro          ← centralizado por hardware (ESC a 1)
+[linha 4]  Sao Jose dos Campos/SP CEP 12210-070          ← centralizado por hardware (ESC a 1)
+[linha 5]  VIA CLIENTE                                   ← centralizado por hardware (ESC a 1; 2ª via: VIA LOJA)
+[linha 6]  ----------------------------------------      ← 40 traços
+[linha 7]  PEDIDO <número do pedido>                     ← centralizado por hardware (ESC a 1)
 [linha 7]  Data: <dd/mm/aaaa hh:mm>
 [linha 8]  Cliente: <nome do cliente>
 [linha 9]  ----------------------------------------
@@ -161,8 +163,8 @@ PANEL_USER=SILVANA PANEL_PASS=SILVANA \
 ```
 Início:            GS F9 20 31  +  ESC @
 Corpo:             ESC t 04 (CP860)  +  ESC M 0  +  DC2 (0x12)  + texto com \n (cp860)
-Título:            ESC a 1 + ESC M 0 + ESC E 1 + GS ! 0x11 + "ATUAL PECAS\n"
-                   + GS ! 0x00 + ESC E 0 + ESC a 0
+Título:            ESC a 0 + ESC M 0 + ESC E 1 + GS ! 0x11 + "     ATUAL PECAS\n"
+                   + GS ! 0x00 + ESC E 0 + ESC a 0 + "\n" (linha em branco)
 Cabeçalho:         ESC a 1 + texto (endereço/VIA/PEDIDO) + "\n" + ESC a 0
 Corte parcial:     GS V 1 (1D 56 01)
 Corte total:       GS V 0 (1D 56 00)

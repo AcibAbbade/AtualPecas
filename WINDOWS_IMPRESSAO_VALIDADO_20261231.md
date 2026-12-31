@@ -27,7 +27,7 @@
 
 
 ## Resultado final — agente nativo e seleção pelo painel (31/12/2026)
-- Agente Windows atual: **v20261231.8** em `%LOCALAPPDATA%\AtualPecas\Agente` (instalado pelo botão **Baixar agente Windows**; auto-atualização validada de .2→.3→.4→.5→.6→.7→.8 sem ação no PC).
+- Agente Windows atual: **v20261231.9** em `%LOCALAPPDATA%\AtualPecas\Agente` (instalado pelo botão **Baixar agente Windows**; auto-atualização validada de .2→.3→.4→.5→.6→.7→.8→.9 sem ação no PC).
 - Painel **Agente de impressão → Computador coletor**: lista o computador `DESKTOP-R7R6ECC` (station `57a140bc-4820-43fe-ac71-b8f34ca52ab9`) e reconhece:
   - `MP-4200 TH` — porta `Bematech_COM3:` — **Padrão do Windows** (driver Bematech 4.0.1.36025 / serviço `bematech-usbcom`);
   - `Bematech MP-4200 TH (COM3)` — USB / Serial (`USB\VID_0B1B&PID_0003`, COM3 115200 8N1).
@@ -54,6 +54,11 @@
 - Consolidado em `coletor-windows-20261231/LICOES_E_PREVENCAO.md` (checklist anti-regressão).
 
 
-## Cabeçalho centralizado (v20261231.8)
+## Cabeçalho centralizado (v20261231.9)
 - Título, endereço, VIA, faixa de teste e PEDIDO passaram a usar centralização por hardware (`ESC a 1` / `1B 61 01`) e reset `ESC a 0` após cada linha; o corpo continua à esquerda com 2 espaços de margem.
-- Vetor de teste do pedido 183 (v20261231.8): **1337 bytes**, SHA-256 `f0bb87bc892c2cab37e71a83669c1ab5e66996bc3b1e1a84a58674997ac8854a`; agente atualizado automaticamente e cupom impresso em 2 vias pela COM3.
+- Vetor de teste do pedido 183 (v20261231.9): **1337 bytes**, SHA-256 `f0bb87bc892c2cab37e71a83669c1ab5e66996bc3b1e1a84a58674997ac8854a`; agente atualizado automaticamente e cupom impresso em 2 vias pela COM3.
+
+
+## Título centralizado + linha em branco (v20261231.9)
+- Título `ATUAL PECAS` em 2x2 com **5 espaços à esquerda** (11 caracteres + 10 espaços = 21 colunas 2x2 ⇒ centro exato) e **uma linha em branco** antes do endereço.
+- Vetor do pedido 183: **1349 bytes**, SHA-256 `d9ce418e56b332863f8b1213706ae6119c9a178f391f21548e394dca6a772fa0`; impresso pela COM3 após auto-atualização.
