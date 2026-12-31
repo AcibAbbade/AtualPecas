@@ -4,6 +4,8 @@
 **Versão de referência:** agente Windows **v20261231.10**, painel `atual-pecas-basic`  
 **Objetivo:** permitir reconstruir e recuperar todo o subsistema de impressão (painel, agente Windows, token, impressora, cupom, banco e configuração) após qualquer desastre, com o mínimo de cliques e sem conhecimento técnico na loja.
 
+> Regra de negócio WA4 (mensagem de vendedora = pago + baixa de estoque): ver `REGRA_WA4_PAGO_ESTOQUE.md`.
+>
 > Este é o runbook mestre de recuperação. Documentos complementares: `PADRAO_CUPOM_OFICIAL.md` (layout/comandos do cupom), `coletor-windows-20261231/LICOES_E_PREVENCAO.md` (causas raízes e checklist), `coletor-windows-20261231/DEPLOY_ROLLBACK.md` (deploy/rollback), `DOCUMENTACAO_IMPRESSAO_COMPLETA.md` (visão geral), `INFRA_COLETOR_IMPRESSAO.md`.
 
 ---
@@ -225,6 +227,11 @@ Os agentes Windows reconectam em ~4 s e se auto-atualizam se a versão do script
 3. Confirmar **fisicamente** o papel (título centralizado, linha em branco, `Balcão` correto, 2 vias, cortes). `spooled` sozinho **não** confirma impressão física.
 4. Restaurar: metadata do pedido 183, fila id=3 (`issued_at/by=NULL`, `payload_snapshot=NULL`, `copies=2`), apagar `print_agent_queue_events` com id > backup e `audit_events` nativos criados após o backup; conferir igualdade com backup. Manter a seleção/configuração do coletor.
 5. Testar troca de coletor (com 2 PCs): clicar no outro PC/impressora, confirmar que o antigo deixa de retirar cupons (409) e o novo imprime; depois deixar o coletor desejado ativo.
+
+## 9.1 Regra WA4 — pagamento recebido + baixa de estoque
+- Mensagem válida de vendedora autorizada no WhatsApp 4 cria pedido pago, baixa estoque uma vez e prepara cupom automaticamente (ver `REGRA_WA4_PAGO_ESTOQUE.md`).
+- Trigger `public.wa4_guard_payment()` atualizado (SQL em `coletor-windows-20261231/wa4_guard_payment_trusted_seller.sql`); backup da função em `/home/backups/atualpecas/wa4-auto-paid-20261231/wa4_guard_payment.before.sql`; backup `print_agent.py.before` e `tables.sql` no mesmo diretório.
+- Se o banco for restaurado de dump antigo, reaplicar `print_agent.py` atual (repo) e o SQL do trigger; testar em transação com rollback antes de liberar.
 
 ## 10. Histórico de versões do agente (31/12/2026)
 - `.2` — primeira versão nativa com inventário/auto-update; corrigido JSON aninhado (422).

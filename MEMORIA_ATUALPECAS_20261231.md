@@ -29,6 +29,9 @@
 - **Scripts locais:** `/home/master/atual-pecas-print-agent-20261231/` (`agent_readonly.py`, `agent_order_readonly.py`, `test_print.py`, testes de calibração, `NOTES.md`, `ROLLBACK.md`).
 - **Backups:** `/home/backups/atualpecas/` (código/DB), `print-etapa2-20261231/` (lease-row, queue3-row, tables-backup.sql, max-event-id). Nenhuma alteração de DB feita na Etapa 1.
 
+## Regra WA4 (31/12/2026)
+- **Mensagem de vendedora autorizada no WhatsApp 4 = pagamento já recebido**: pedido é criado/confirmado automaticamente como pago (`nao_informado` por padrão; respeita `pix`/`dinheiro` declarado), **estoque é baixado uma única vez** (`_stage_whatsapp_stock`, `paid_print_stock_applied=true`), cupom é preparado (`native_eligible=true`) e impresso pelo agente Windows. Trigger `wa4_guard_payment` atualizado para aceitar vendedor autorizado; backup `/home/backups/atualpecas/wa4-auto-paid-20261231/`; teste transacional com rollback OK; documentado em `REGRA_WA4_PAGO_ESTOQUE.md`. Mensagens sem formato válido/conversa continuam em conferência sem baixar estoque; mensagens antigas não são reprocessadas.
+
 ## Pendências
 1. **Etapa 2 / fluxo automático:** **validado em 31/12/2026** — teste lease/issue/printed e depois fluxo nativo definitivo (`/native/windows` → `/native/next` → impressão → `/native/result`) com o pedido 183, 2 vias confirmadas fisicamente pela COM3 e pela impressora padrão do Windows; banco restaurado/verificado após cada teste. Token nativo provisionado no painel; pendência apenas de recriar `/run/secrets/native-printer-token` se o container do painel for recriado (procedimento documentado).
 2. **Numeração do pedido** letra + 4 dígitos em todo o sistema — aguardar definição da letra/regra (pedidos existentes? após 9999?).

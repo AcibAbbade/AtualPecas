@@ -9,6 +9,7 @@
 | `coletor-windows-20261231/DEPLOY_ROLLBACK.md` | Deploy, operação, token nativo, auto-atualização, backup e rollback do agente/coletor Windows (fontes versionadas em `coletor-windows-20261231/`) |
 | `coletor-windows-20261231/LICOES_E_PREVENCAO.md` | Lições aprendidas e checklist anti-regressão (UTF-8/CP860, 422, AccessViolation, timeout, fallback, driver, testes, troca de computador) |
 | `RECUPERACAO_DESASTRES_IMPRESSAO_WINDOWS.md` | **Runbook mestre de recuperação de desastres**: arquitetura, arquivos, token, banco, agente, cupom, cenários de desastre, rollback e testes |
+| `REGRA_WA4_PAGO_ESTOQUE.md` | Regra de negócio: mensagem de vendedora autorizada no WhatsApp 4 = pagamento recebido, baixa de estoque automática, cupom pronto; trigger e backup/teste |
 | `coletor-windows-20261231/MANIFEST_SHA256.txt` | Manifesto SHA-256 dos fontes/documentos para conferência na recuperação |
 | `MEMORIA_ATUALPECAS_20261231.md` | Memória consolidada do projeto em 31/12/2026 (ambiente, bot, impressão, pendências) |
 | `ESPEC_CUPOM_LAYOUT.md` | Especificação resumida do layout do cupom (histórico) |

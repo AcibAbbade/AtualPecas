@@ -1349,8 +1349,25 @@ def _sync_pages(conn, receive_only, keys_ready):
                 pending(entry["id"], "Conferir lista")
                 continue
             proof = None
+            selected_payment = None
+            # Authorized salesperson order messages in WhatsApp 4 already mean payment received:
+            # register automatically, confirm payment, debit stock once and prepare the coupon.
+            trusted_seller = row[1] in config.senders and row[1] not in tests
             prospective = not numbered and row[1] in future
-            if prospective:
+            if trusted_seller:
+                if stable_id and not _wa4_new_identity(cur, row, stable_id):
+                    pending(entry["id"], "Conferir histórico")
+                    continue
+                key = stable_id
+                if not key:
+                    suffix = re.search(r"_([A-Za-z0-9]{12,160})$", row[0])
+                    key = suffix[1] if suffix else row[0]
+                cur.execute("UPDATE print_agent_queue SET wa4_key_hash=%s WHERE id=%s",
+                            (hashlib.sha256(key.encode()).digest(), entry["id"]))
+                proof = (entry["id"], row[1], row[0])
+                if declared is None and not numbered:
+                    selected_payment = "nao_informado"
+            elif prospective:
                 if (declared not in (None, "nao_informado", "pix") or not stable_id or row[4].timestamp() <= future[row[1]]
                         or cur.execute("""SELECT 1 FROM print_agent_queue WHERE id<>%s AND
                             (sender=%s OR sender IS NULL) AND (message_id=%s OR right(message_id,length(%s))=%s
@@ -1361,6 +1378,8 @@ def _sync_pages(conn, receive_only, keys_ready):
                 cur.execute("UPDATE print_agent_queue SET wa4_key_hash=%s WHERE id=%s",
                             (hashlib.sha256(stable_id.encode()).digest(),entry["id"]))
                 proof = (entry["id"], row[1], row[0])
+                if declared is None:
+                    selected_payment = "nao_informado"
             elif not numbered:
                 if row[1] not in verified or not _wa4_new_identity(cur, row, stable_id):
                     pending(entry["id"], "Conferir histórico")
@@ -1370,7 +1389,7 @@ def _sync_pages(conn, receive_only, keys_ready):
                 with conn.transaction():
                     registered = bool(_register_text_order(
                         cur, entry["id"], None, "Agente WhatsApp 4", automatic=True, proof=proof,
-                        selected_payment="nao_informado" if prospective and declared is None else None)) or registered
+                        selected_payment=selected_payment)) or registered
             except HTTPException as exc:
                 if exc.status_code not in {404, 409, 422}:
                     raise
