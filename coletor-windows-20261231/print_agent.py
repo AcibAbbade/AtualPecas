@@ -1,0 +1,1980 @@
+"""Print queue for the store's dedicated WhatsApp session."""
+import asyncio
+import base64
+import gzip
+import hashlib
+import io
+import json
+import logging
+import os
+import re
+import secrets
+import time
+import zipfile
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote
+from urllib.request import Request as UrlRequest, urlopen
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import JSONResponse, Response
+from psycopg.rows import dict_row
+from pydantic import BaseModel, Field
+from typing import Literal
+
+from .whatsapp_canais_ui import _db
+from . import windows_collector as win
+
+router = APIRouter(prefix="/api/print-agent")
+logger = logging.getLogger(__name__)
+SESSION = "atual-04"
+AGENT_VERSION = "20261231.5"
+RECEIVER_HOST = "waha"
+SETTING = "print_agent_settings"
+RECEIVER_SETTING = "print_agent_receiver"
+BOT_SESSIONS = {"atual", "atual-02", "atual-03"}
+RECEIVER_SYNC_LOCK = 2026120704
+RECEIVER_SYNC_PAGE_SIZE = 100
+RECEIVER_SYNC_MAX_PAGES = 100
+RECEIVER_SYNC_INITIAL_LOOKBACK_SECONDS = 24 * 60 * 60
+
+
+class PrintSettings(BaseModel):
+    copies: Literal[1, 2] = 2
+    senders: list[str] = Field(default_factory=list, max_length=30)
+    include_bot_numbers: bool = True
+    retention_days: Literal[30, 90, 180, 365] | None = 180
+
+
+class PrinterDevice(BaseModel):
+    device_id: str = Field(min_length=16, max_length=100, pattern=r"^[A-Za-z0-9_-]+$")
+    device_label: str = Field(default="Computador coletor", min_length=2, max_length=80)
+
+
+class OrderLink(BaseModel):
+    order_id: UUID
+    origin: Literal["presencial", "whatsapp"]
+    queue_id: int | None = Field(default=None, gt=0)
+
+
+class TextOrderOrigin(BaseModel):
+    origin: Literal["presencial", "whatsapp"] | None = None
+    payment_method: Literal["pix", "dinheiro"] | None = None
+
+
+class OrderCustomerChange(BaseModel):
+    customer_id: UUID
+
+
+class ReceiverPairRequest(BaseModel):
+    retry_failed: bool = True
+
+
+class CouponPrintAudit(BaseModel):
+    order_id: UUID | None = None
+    kind: Literal["order_payment", "order_receipt", "credit_withdrawal", "credit_reprint",
+                  "return_record", "return_exchange", "return_refund", "other"] = "other"
+    reference_id: str | None = Field(default=None, max_length=120)
+
+
+_TEST_REVIEW = "TESTE WA4 · sem efeito comercial"
+
+
+def _test_senders():
+    """Private configuration: canonical sender -> first allowed UTC second."""
+    try:
+        values = json.loads(os.getenv("WA4_TEST_SENDERS", "{}"))
+    except ValueError:
+        return {}
+    if not isinstance(values, dict) or len(values) > 30:
+        return {}
+    return {n: t for n, t in values.items() if phone_number(n) == n
+            or n in (5512988974666, 12988974666)
+            and type(t) is int and 0 < t < 4102444800}
+
+
+def load_settings(cur):
+    row = cur.execute("SELECT valor FROM app_settings WHERE chave=%s", (SETTING,)).fetchone()
+    settings = PrintSettings.model_validate_json(row["valor"]) if row else PrintSettings()
+    return settings.model_copy(update={"copies": 2})
+
+
+def phone_number(value):
+    value = str(value or "")
+    if "@" in value:
+        value, domain = value.rsplit("@", 1)
+        if domain not in {"c.us", "s.whatsapp.net"}:
+            return None
+    value = re.sub(r"[+() .-]", "", value)
+    return value if re.fullmatch(r"[1-9][0-9]{9,14}", value) else None
+
+
+def waha_get(path, host="waha", *, post=False, payload=None):
+    with open("/run/secrets/waha-photo-access.json", encoding="utf-8") as handle:
+        cfg = json.load(handle)
+    url = (cfg.get("gows_url") if host == "gows" else None) or cfg["waha"]
+    key = (cfg.get("gows_key") if host == "gows" else None) or cfg["key"]
+    headers = {"X-Api-Key": key, "Accept": "application/json"}
+    if post:
+        headers["Content-Type"] = "application/json"
+    body = json.dumps(payload).encode("utf-8") if payload is not None else (b"{}" if post else None)
+    request = UrlRequest(url.rstrip("/") + path, data=body, headers=headers)
+    with urlopen(request, timeout=4) as response:
+        return json.load(response)
+
+
+def receiver_number(cur):
+    row = cur.execute("SELECT valor FROM app_settings WHERE chave=%s", (RECEIVER_SETTING,)).fetchone()
+    return phone_number(row["valor"]) if row else None
+
+
+def discover(include_bots, expected):
+    connected_host = None
+    mismatch = False
+    bots = set()
+    hosts_checked = 0
+    for host in ("waha", "gows"):
+        try:
+            sessions = waha_get("/api/sessions?all=true", host)
+        except (HTTPError, URLError, TimeoutError, OSError, ValueError):
+            continue
+        hosts_checked += 1
+        for session in sessions:
+            name = session.get("name")
+            if host == RECEIVER_HOST and name == SESSION and session.get("status") == "WORKING":
+                me = session.get("me") or {}
+                number = phone_number(me.get("id")) or phone_number(me.get("jid"))
+                if expected and number == expected:
+                    connected_host = host
+                else:
+                    mismatch = True
+            if include_bots and name in BOT_SESSIONS and session.get("status") == "WORKING":
+                me = session.get("me") or {}
+                number = phone_number(me.get("id") or me.get("jid"))
+                if number:
+                    bots.add(number)
+    return connected_host, sorted(bots), hosts_checked, mismatch
+
+
+@router.get("/settings")
+def settings(request: Request):
+    _require_printer_admin(request)
+    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+        settings = load_settings(cur)
+        return {**settings.model_dump(), "receiver": receiver_number(cur)}
+
+
+def receiver_connection(expected):
+    if not expected:
+        return False, "Número receptor pendente"
+    try:
+        session, _host = session_status(expected)
+    except WahaSessionNotFound:
+        return False, "Aguardando conexão"
+    except (HTTPError, URLError, TimeoutError, OSError, ValueError):
+        return False, "Conexão não verificada"
+    if session.get("status") == "WORKING":
+        me = session.get("me") or {}
+        if (phone_number(me.get("id")) or phone_number(me.get("jid"))) == expected:
+            return True, "Conectado"
+        return False, "Número conectado diferente do receptor"
+    if session.get("status") == "FAILED":
+        return False, "Falha na sessão"
+    if session.get("status") == "SCAN_QR_CODE":
+        return False, "Aguardando leitura do QR"
+    return False, "Aguardando conexão"
+
+
+@router.post("/pair")
+def pair_receiver(request: Request, payload: ReceiverPairRequest = ReceiverPairRequest()):
+    _require_printer_admin(request)
+    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+        expected = receiver_number(cur)
+    if not expected:
+        raise HTTPException(409, "Configure o número receptor antes de parear")
+    try:
+        try:
+            session, host = session_status(expected)
+        except WahaSessionNotFound as missing:
+            # Pair is an explicit administrator action. Create the dedicated
+            # receiver session only on a WAHA host that answered 404; never
+            # create, replace or log out any other session.
+            for candidate_host in missing.hosts:
+                try:
+                    created = waha_get("/api/sessions", candidate_host, post=True,
+                                       payload={"name": SESSION})
+                    if created.get("name") != SESSION:
+                        raise HTTPException(502, "O WAHA não confirmou a criação da sessão atual-04")
+                    return {"waiting": True, "created": True}
+                except HTTPError as exc:
+                    if exc.code == 409:
+                        session, host = session_status(expected)
+                        break
+                    continue
+            else:
+                raise HTTPException(502, "Não foi possível preparar a sessão WhatsApp 4")
+        status = session.get("status")
+        if status == "WORKING":
+            me = session.get("me") or {}
+            number = phone_number(me.get("id")) or phone_number(me.get("jid"))
+            if number != expected:
+                raise HTTPException(409, "A sessão está ligada a outro número. A coleta permanece bloqueada.")
+            return {"connected": True}
+        if status == "STOPPED":
+            waha_get(f"/api/sessions/{SESSION}/start", host, post=True)
+            return {"waiting": True}
+        if status == "FAILED":
+            if payload.retry_failed:
+                waha_get(f"/api/sessions/{SESSION}/restart", host, post=True)
+                return {"waiting": True}
+            return {"failed": True}
+        if status != "SCAN_QR_CODE":
+            return {"waiting": True}
+        try:
+            qr = waha_get(f"/api/{SESSION}/auth/qr?format=image", host)
+        except HTTPError as exc:
+            if exc.code in {404, 409, 425}:
+                return {"waiting": True}
+            raise
+        image = qr.get("data", "")
+        if qr.get("mimetype") != "image/png" or not re.fullmatch(r"[A-Za-z0-9+/=]{1,200000}", image):
+            raise HTTPException(502, "O QR não está pronto. Use Parear número novamente.")
+        return JSONResponse({"qr": image}, headers={"Cache-Control":"no-store"})
+    except (HTTPError, URLError, TimeoutError, OSError, ValueError) as exc:
+        raise HTTPException(502, "O WhatsApp não disponibilizou o QR. Tente novamente.") from exc
+    except WahaSessionNotFound as exc:
+        raise HTTPException(502, "O WAHA não confirmou a criação da sessão WhatsApp 4.") from exc
+
+
+class WahaSessionNotFound(Exception):
+    def __init__(self, hosts):
+        self.hosts = tuple(hosts)
+        super().__init__("A sessão WhatsApp 4 ainda não existe")
+
+
+def session_status(expected=None):
+    # The same session name may exist on both gateways. Keep receiver
+    # commands and collection on the gateway used by the active panel.
+    try:
+        return waha_get(f"/api/sessions/{SESSION}", RECEIVER_HOST), RECEIVER_HOST
+    except HTTPError as exc:
+        if exc.code == 404:
+            raise WahaSessionNotFound((RECEIVER_HOST,)) from exc
+        raise
+
+
+@router.post("/disconnect")
+def disconnect_receiver(request: Request):
+    _require_printer_admin(request)
+    """Logout WhatsApp 4 only after verifying the configured receiver number."""
+    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+        expected = receiver_number(cur)
+    if not expected:
+        raise HTTPException(409, "Configure o número receptor antes de desconectar")
+    try:
+        session, host = session_status(expected)
+        if session.get("status") == "STOPPED":
+            return {"ok": True, "connected": False}
+        me = session.get("me") or {}
+        number = phone_number(me.get("id")) or phone_number(me.get("jid"))
+        if number != expected:
+            raise HTTPException(409, "A sessão não corresponde ao número receptor; desconexão bloqueada")
+        try:
+            waha_get("/api/sessions/logout", host, post=True, payload={"name": SESSION})
+        except HTTPError as exc:
+            # Older WAHA releases expose the per-session logout route.
+            if exc.code not in {404, 405}:
+                raise
+            waha_get(f"/api/{SESSION}/logout", host, post=True)
+        return {"ok": True, "connected": False}
+    except HTTPException:
+        raise
+    except (HTTPError, URLError, TimeoutError, OSError, ValueError) as exc:
+        raise HTTPException(502, "Não foi possível desconectar o WhatsApp 4") from exc
+
+
+PRINTER_LEASE_SECONDS = 180
+
+
+def _token_hash(token):
+    return hashlib.sha256(str(token or "").encode("utf-8")).hexdigest()
+
+
+def _record_event(cur, event_type, *, queue_id=None, order_id=None, operator="Operador",
+                  device_id=None, copies=None, details=None):
+    cur.execute("""INSERT INTO print_agent_queue_events
+        (queue_id,order_id,event_type,actor,device_id,copies,details)
+        VALUES (%s,%s,%s,%s,%s,%s,%s::jsonb)""",
+        (queue_id, order_id, event_type, operator, device_id, copies,
+         json.dumps(details or {}, ensure_ascii=False)))
+
+
+def _require_printer_admin(request):
+    user = getattr(request.state, "panel_user", {}) or {}
+    if user.get("login_mode") != "admin":
+        raise HTTPException(403, "Somente um administrador pode configurar o computador coletor e a sessão WhatsApp 4")
+
+
+def _require_printer_lease(cur, request):
+    device_id = request.headers.get("x-printer-device", "")
+    token = request.headers.get("x-printer-lease", "")
+    row = cur.execute("SELECT * FROM print_agent_printer_lease WHERE singleton=TRUE FOR UPDATE").fetchone()
+    if (not row or row["designated_device_id"] != device_id or not row["device_id"] or row["device_id"] != device_id or
+            not secrets.compare_digest(row["token_hash"] or "", _token_hash(token)) or
+            not row["lease_until"] or row["lease_until"] <= datetime.now(timezone.utc)):
+        raise HTTPException(409, "Este computador não está com a posse da impressora. Assuma a impressão no computador designado.")
+    return device_id
+
+
+def require_printer_lease(cur, request):
+    """Enforce the designated collector on coupon endpoints outside this router."""
+    return _require_printer_lease(cur, request)
+
+
+@router.post("/authorize")
+def authorize_coupon_print(payload: CouponPrintAudit, request: Request):
+    """Fail closed unless this browser holds the single designated printer lease."""
+    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+        device_id = _require_printer_lease(cur, request)
+        _record_event(cur, "coupon_print_authorized", order_id=payload.order_id,
+                      operator=actor(request), device_id=device_id,
+                      details={"scope": "panel_coupon", "kind": payload.kind,
+                               "reference_id": payload.reference_id})
+    return {"authorized": True}
+
+
+@router.post("/panel-print-dialog-closed")
+def panel_print_dialog_closed(payload: CouponPrintAudit, request: Request):
+    """Record the browser print dialog closing; this is not printer hardware confirmation."""
+    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+        device_id = _require_printer_lease(cur, request)
+        _record_event(cur, "print_dialog_closed", order_id=payload.order_id,
+                      operator=actor(request), device_id=device_id,
+                      details={"scope": "panel_coupon", "kind": payload.kind,
+                               "reference_id": payload.reference_id,
+                               "physical_output_confirmed": False})
+    return {"recorded": True, "physical_output_confirmed": False}
+
+
+@router.get("/printer/status")
+def printer_status(request: Request):
+    current_device = request.headers.get("x-printer-device", "")
+    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+        row = cur.execute("""SELECT device_id,owner_label,lease_until,
+            (lease_until > now() AND device_id=designated_device_id) AS active,
+            designated_device_id,designated_owner_label,designated_at
+            FROM print_agent_printer_lease WHERE singleton=TRUE""").fetchone()
+    user = getattr(request.state, "panel_user", {}) or {}
+    if not row:
+        row = {"active": False, "device_id": None, "owner_label": None, "lease_until": None,
+               "designated_device_id": None, "designated_owner_label": None, "designated_at": None}
+    return {"active": bool(row["active"]), "owner_label": row["owner_label"],
+            "lease_until": row["lease_until"], "has_designated_device": bool(row["designated_device_id"]),
+            "designated_owner_label": row["designated_owner_label"], "designated_at": row["designated_at"],
+            "is_designated_here": bool(current_device and current_device == row["designated_device_id"]),
+            "is_active_here": bool(current_device and current_device == row["device_id"]),
+            "can_manage_printer": user.get("login_mode") == "admin"}
+
+
+@router.post("/printer/designate")
+def printer_designate(payload: PrinterDevice, request: Request):
+    _require_printer_admin(request)
+    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+        row = cur.execute("SELECT * FROM print_agent_printer_lease WHERE singleton=TRUE FOR UPDATE").fetchone()
+        if not row:
+            raise HTTPException(503, "Controle da impressora ainda não foi preparado")
+        if row["designated_device_id"] and row["designated_device_id"] != payload.device_id:
+            raise HTTPException(409, "Outro computador já está fixado como coletor. Use a ação de transferência administrativa.")
+        if row["device_id"] and row["device_id"] != payload.device_id and row["lease_until"] and row["lease_until"] > datetime.now(timezone.utc):
+            raise HTTPException(409, "A impressora está em uso por outro computador; aguarde ou libere a posse atual")
+        label = re.sub(r"\s+", " ", payload.device_label).strip()[:80] or "Computador coletor"
+        operator = actor(request)
+        cur.execute("""UPDATE print_agent_printer_lease SET designated_device_id=%s,designated_owner_label=%s,
+            designated_at=COALESCE(designated_at,now()),designated_by=COALESCE(designated_by,%s)
+            WHERE singleton=TRUE""", (payload.device_id, label, operator))
+        _record_event(cur, "printer_designated", operator=operator, device_id=payload.device_id,
+                      details={"device_label": label})
+    return {"designated": True, "device_id": payload.device_id}
+
+
+@router.post("/printer/reassign")
+def printer_reassign(payload: PrinterDevice, request: Request):
+    _require_printer_admin(request)
+    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+        row = cur.execute("SELECT * FROM print_agent_printer_lease WHERE singleton=TRUE FOR UPDATE").fetchone()
+        if not row:
+            raise HTTPException(503, "Controle da impressora ainda não foi preparado")
+        previous = row["designated_device_id"]
+        label = re.sub(r"\s+", " ", payload.device_label).strip()[:80] or "Computador coletor"
+        operator = actor(request)
+        cur.execute("""UPDATE print_agent_printer_lease SET designated_device_id=%s,designated_owner_label=%s,
+            designated_at=now(),designated_by=%s,device_id=NULL,owner_label=NULL,token_hash=NULL,
+            acquired_at=NULL,lease_until=NULL WHERE singleton=TRUE""", (payload.device_id, label, operator))
+        _record_event(cur, "printer_reassigned", operator=operator, device_id=payload.device_id,
+                      details={"previous_device_id": previous, "device_label": label})
+    return {"designated": True, "device_id": payload.device_id, "previous_device_id": previous}
+
+
+@router.post("/printer/claim")
+def printer_claim(payload: PrinterDevice, request: Request):
+    if request.headers.get("x-printer-device", "") != payload.device_id:
+        raise HTTPException(409, "A identificação enviada não corresponde a este navegador")
+    new_token = secrets.token_urlsafe(32)
+    now = datetime.now(timezone.utc)
+    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+        row = cur.execute("SELECT * FROM print_agent_printer_lease WHERE singleton=TRUE FOR UPDATE").fetchone()
+        if not row or not row["designated_device_id"]:
+            return {"claimed": False, "designated": False, "owner_label": None, "lease_until": None}
+        if row["designated_device_id"] != payload.device_id:
+            return {"claimed": False, "designated": True,
+                    "owner_label": row["designated_owner_label"], "lease_until": row["lease_until"]}
+        active = bool(row and row["lease_until"] and row["lease_until"] > now)
+        if active and row["device_id"] != payload.device_id:
+            return {"claimed": False, "owner_label": row["owner_label"], "lease_until": row["lease_until"]}
+        expires = now + timedelta(seconds=PRINTER_LEASE_SECONDS)
+        cur.execute("""UPDATE print_agent_printer_lease SET device_id=%s,owner_label=%s,token_hash=%s,
+            acquired_at=CASE WHEN lease_until > %s THEN acquired_at ELSE %s END,lease_until=%s
+            WHERE singleton=TRUE""",
+            (payload.device_id, actor(request), _token_hash(new_token), now, now, expires))
+        _record_event(cur, "printer_claimed", operator=actor(request), device_id=payload.device_id,
+                      details={"expires_at": expires.isoformat(), "reacquired_on_designated_device": active})
+        return {"claimed": True, "token": new_token, "lease_until": expires,
+                "expires_in_seconds": PRINTER_LEASE_SECONDS}
+
+
+@router.post("/printer/heartbeat")
+def printer_heartbeat(payload: PrinterDevice, request: Request):
+    now = datetime.now(timezone.utc)
+    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+        device_id = _require_printer_lease(cur, request)
+        if device_id != payload.device_id:
+            raise HTTPException(409, "Identificação deste computador não corresponde à posse ativa")
+        expires = now + timedelta(seconds=PRINTER_LEASE_SECONDS)
+        cur.execute("UPDATE print_agent_printer_lease SET lease_until=%s WHERE singleton=TRUE", (expires,))
+    return {"active": True, "lease_until": expires, "expires_in_seconds": PRINTER_LEASE_SECONDS}
+
+
+@router.post("/printer/release")
+def printer_release(payload: PrinterDevice, request: Request):
+    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+        device_id = _require_printer_lease(cur, request)
+        if device_id != payload.device_id:
+            raise HTTPException(409, "Identificação deste computador não corresponde à posse ativa")
+        cur.execute("UPDATE print_agent_printer_lease SET device_id=NULL,owner_label=NULL,token_hash=NULL,acquired_at=NULL,lease_until=NULL WHERE singleton=TRUE")
+        _record_event(cur, "printer_released", operator=actor(request), device_id=device_id)
+    return {"released": True}
+
+
+@router.put("/settings")
+def save_settings(payload: PrintSettings, request: Request):
+    _require_printer_admin(request)
+    numbers = [phone_number(number) for number in payload.senders]
+    if any(number is None for number in numbers):
+        raise HTTPException(422, "Informe números completos de WhatsApp com país, DDD e telefone")
+    if set(numbers).intersection(_test_senders()):
+        raise HTTPException(409, "Remetente de teste não pode receber permissão de venda")
+    payload.senders = sorted(set(numbers))
+    payload.copies = 2
+    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+        cur.execute("""INSERT INTO app_settings(chave,valor,descricao) VALUES (%s,%s,%s)
+                ON CONFLICT (chave) DO UPDATE SET valor=EXCLUDED.valor""",
+            (SETTING, payload.model_dump_json(), "Configuração da fila de impressão WhatsApp"))
+    return payload
+
+
+def _cleanup_retained_message_bodies(cur, retention_days):
+    # Transaction-only QA. No queue or digest deletion policy is authorized.
+    return 0
+
+
+def _record_storage_sample(cur):
+    current = cur.execute("""SELECT pg_database_size(current_database())::bigint AS database_bytes,
+        pg_total_relation_size('print_agent_queue')::bigint AS print_queue_bytes,
+        count(*)::bigint AS queue_rows,
+        count(*) FILTER (WHERE message_text IS NOT NULL)::bigint AS message_bodies,
+        (now() AT TIME ZONE 'America/Sao_Paulo')::date AS sample_date
+        FROM print_agent_queue""").fetchone()
+    cur.execute("""INSERT INTO print_agent_storage_samples
+        (sample_date,database_bytes,print_queue_bytes,queue_rows,message_bodies,measured_at)
+        VALUES (%s,%s,%s,%s,%s,now()) ON CONFLICT(sample_date) DO UPDATE SET
+        database_bytes=EXCLUDED.database_bytes,print_queue_bytes=EXCLUDED.print_queue_bytes,
+        queue_rows=EXCLUDED.queue_rows,message_bodies=EXCLUDED.message_bodies,measured_at=now()""",
+        (current["sample_date"], current["database_bytes"], current["print_queue_bytes"],
+         current["queue_rows"], current["message_bodies"]))
+    return current
+
+
+def maintenance_sweep():
+    """Apply retention and record storage once daily when the additive schema exists."""
+    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+        schema = cur.execute("""SELECT to_regclass('print_agent_queue') AS queue_table,
+            to_regclass('print_agent_queue_events') AS events_table,
+            to_regclass('print_agent_storage_samples') AS samples_table,
+            to_regclass('print_agent_receiver_sync_state') AS sync_table""").fetchone()
+        if not all(schema.values()):
+            return {"ready": False, "redacted": 0}
+        config = load_settings(cur)
+        redacted = _cleanup_retained_message_bodies(cur, config.retention_days)
+        sample = _record_storage_sample(cur)
+    return {"ready": True, "redacted": redacted, "database_bytes": sample["database_bytes"]}
+
+
+def receiver_only_enabled():
+    return (os.getenv("PANEL_BACKGROUND_TASKS", "true").strip().lower() in {"0", "false", "no"}
+            and os.getenv("WA4_RECEIVE_ONLY", "").strip() == "1")
+
+
+def orders_only_enabled():
+    return (os.getenv("PANEL_BACKGROUND_TASKS", "").strip().lower() in {"0", "false", "no"}
+            and os.getenv("WA4_RECEIVE_ONLY", "0").strip() == "0"
+            and os.getenv("WA4_ORDERS_ONLY", "").strip() == "1")
+
+
+async def orders_only_loop():
+    """Run only the authenticated seller intake. No sweep or unrelated jobs."""
+    while orders_only_enabled():
+        result = {}
+        try:
+            result = await asyncio.to_thread(synchronize_messages, receive_only=False)
+            if not result.get("busy") and (not result.get("connected") or result.get("failed")
+                                           or result.get("truncated_senders")):
+                logger.warning("Coleta de pedidos WA4 incompleta")
+        except Exception as exc:
+            logger.error("Erro na coleta de pedidos WA4: %s", type(exc).__name__)
+        await asyncio.sleep(2 if result.get("connected") else 30)
+
+
+async def receive_only_loop():
+    """Opt-in only. No order registration, printing or maintenance sweep."""
+    while True:
+        try:
+            result = await asyncio.to_thread(synchronize_messages, receive_only=True)
+            if not result.get("busy") and (not result.get("connected") or result.get("failed")
+                                           or result.get("truncated_senders")):
+                logger.warning("Recepção WA4 incompleta. Conferir conexão, permissões e paginação.")
+        except Exception:
+            logger.exception("Falha na recepção WA4")
+        await asyncio.sleep(30)
+
+
+async def maintenance_loop():
+    next_sweep = 0.0
+    while True:
+        try:
+            sync = await asyncio.to_thread(synchronize_messages)
+            if sync.get("truncated_senders"):
+                logger.error("A coleta WhatsApp 4 atingiu o limite de páginas para %s remetente(s)", len(sync["truncated_senders"]))
+            if time.monotonic() >= next_sweep:
+                result = await asyncio.to_thread(maintenance_sweep)
+                if not result["ready"]:
+                    logger.debug("Limpeza do agente de impressão aguardando as migrations aditivas")
+                next_sweep = time.monotonic() + 3600
+        except Exception:
+            logger.exception("Falha na coleta WhatsApp 4, retenção ou medição do agente de impressão")
+        await asyncio.sleep(30)
+
+
+def incoming_order_message(message, expected_sender):
+    sender = phone_number(message.get("from"))
+    text = str(message.get("body") or "").strip()
+    message_id = message.get("id")
+    if isinstance(message_id, dict):
+        message_id = message_id.get("_serialized") or message_id.get("id")
+    if not sender or sender != expected_sender or message.get("fromMe") or not isinstance(message_id, str) or not message_id.strip():
+        return None
+    if not text:
+        if message.get("hasMedia"):
+            text = "[Mensagem com mídia/anexo; conferir no WhatsApp]"
+        else:
+            return None
+    match = re.search(r"\bpedido[\s:#-]*(?:n[º°o.]?[.\s]*)?(\d{1,12})(?!\d)", text, re.IGNORECASE)
+    try:
+        timestamp = int(message.get("timestamp") or 0)
+        if timestamp > 10**12:
+            timestamp //= 1000
+        occurred_at = datetime.fromtimestamp(timestamp, timezone.utc) if timestamp > 0 else None
+    except (TypeError, ValueError, OSError, OverflowError):
+        occurred_at = None
+    if len(text) > 2000:
+        text = text[:1940] + "\n[Mensagem longa: conferir o texto completo no WhatsApp]"
+    return message_id[:240], sender, text, int(match[1]) if match else None, occurred_at
+
+
+def parse_text_order(text):
+    lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
+    header = re.fullmatch(r"Pedido\s+(?:#([1-9][0-9]{0,11})\s+)?([^:;]{2,180}):", lines[0], re.I) if lines else None
+    if not header:
+        raise HTTPException(422, "Use o cabeçalho Pedido NOME DO CLIENTE:")
+    origin = None
+    customer_phone = None
+    payment_method = None
+    while len(lines) > 1:
+        match = re.fullmatch(r"Origem:\s*(presencial|whatsapp|balcão|balcao)", lines[1], re.I)
+        if match and not origin:
+            origin = "whatsapp" if match[1].lower() == "whatsapp" else "presencial"
+            del lines[1]
+            continue
+        match = re.fullmatch(r"(?:Telefone|Celular):\s*(.+)", lines[1], re.I)
+        if match and not customer_phone:
+            customer_phone = phone_number(match[1])
+            if not customer_phone:
+                raise HTTPException(422, "Informe o celular com país e DDD")
+            del lines[1]
+            continue
+        if not payment_method and lines[1].casefold() == "pagamento confirmado":
+            payment_method = "nao_informado"
+            del lines[1]
+            continue
+        match = re.fullmatch(r"Pagamento\s+confirmado:\s*(pix|dinheiro)", lines[1], re.I)
+        if match and not payment_method:
+            payment_method = match[1].lower()
+            del lines[1]
+            continue
+        break
+    if not 2 <= len(lines) <= 101:
+        raise HTTPException(422, "Informe de 1 a 100 itens")
+    items = []
+    for number, line in enumerate(lines[1:], 1):
+        # The WhatsApp list shows one amount. Only one unit is unambiguous.
+        bullet = re.fullmatch(r"-\s+1\s+([^;]{1,220}?)\s+\u2014\s+R\$\s*([0-9.,]+)", line)
+        if bullet and "R$" not in bullet[1] and "\u2014" not in bullet[1]:
+            line = f"1;{bullet[1]};{bullet[2]}"
+        match = re.fullmatch(
+            r"([1-9][0-9]{0,8})\s*;\s*([^;]{1,220}?)\s*;\s*(?:R\$\s*)?"
+            r"([0-9]{1,10}|[0-9]{1,3}(?:\.[0-9]{3}){1,3}),([0-9]{2})",
+            line,
+        )
+        if not match or not match[2].strip():
+            raise HTTPException(422, f"Confira quantidade, descrição e valor do item {number}")
+        price = Decimal(match[3].replace(".", "") + "." + match[4])
+        if price <= 0:
+            raise HTTPException(422, f"O valor do item {number} precisa ser positivo")
+        items.append((int(match[1]), match[2].strip(), price))
+    order_number = int(header[1]) if header[1] else None
+    return header[2].strip(), origin, items, customer_phone, order_number, payment_method
+
+
+def _lookup_key(column):
+    return f"""trim(regexp_replace(translate(lower(coalesce({column}, '')),
+        'áàâãäéèêëíìîïóòôõöúùûüç', 'aaaaaeeeeiiiiooooouuuuc'), '[^a-z0-9]+', ' ', 'g'))"""
+
+
+_MISSING_PRODUCT = "Produto sem correspondência. Conferir código e descrição."
+
+
+def _require_wa4_intake(entry):
+    # The database stamps provenance at insertion. Commercial origin is independent.
+    key = entry.get("message_id")
+    stamp = entry.get("message_occurred_at")
+    if (entry.get("wa4_intake") is not True
+            or not isinstance(key, str) or not key.strip() or len(key) >= 240
+            or not re.fullmatch(r"[1-9][0-9]{9,14}", entry.get("sender") or "")
+            or not isinstance(stamp, datetime) or stamp.utcoffset() is None
+            or not (entry.get("message_text") or "").strip()
+            or entry.get("wa4_review") not in {None, _MISSING_PRODUCT, "Conferir cliente, itens, preço ou vínculo"}):
+        raise HTTPException(409, "Entrada WA4 sem prova suficiente. Mantenha em conferência na fila.")
+
+
+def _customer_for_list(cur, literal, phone):
+    wrapper = re.fullmatch(r"d[oa]\s+(.{2,150}?)\s+recebido\s+e\s+organizado", literal, re.I)
+    name = wrapper[1].strip() if wrapper else literal
+    key = _lookup_key('%s')
+    rows = cur.execute(f"""SELECT id,
+        ({_lookup_key('name')}={key} OR {_lookup_key('commercial_name')}={key}) AS target,
+        ({_lookup_key('name')}={key} OR {_lookup_key('commercial_name')}={key}) AS literal,
+        regexp_replace(coalesce(phone,''),'[^0-9]','','g') AS digits
+        FROM contacts WHERE active AND contact_type='cliente'
+        AND ({_lookup_key('name')} IN ({key},{key}) OR
+             {_lookup_key('commercial_name')} IN ({key},{key}))
+        LIMIT 2 FOR SHARE""", (name,name,literal,literal,name,literal,name,literal)).fetchall()
+    if (not re.search('[a-z0-9]', name, re.I) or len(rows) != 1 or not rows[0]['target']
+            or (wrapper and rows[0]['literal'])
+            or (phone and rows[0]['digits'] != phone)):
+        raise HTTPException(409, "Conferir nome e telefone do cliente")
+    return rows
+
+
+def _variant(text):
+    value = ' '.join(text.casefold().split())
+    if re.match(r'^(frontal|tela) ', value):
+        value = re.sub(r'^frontal ', 'tela ', value)
+        value = re.sub(r'[/ ]([sc])\s*/\s*aro\b',
+                       lambda m: ' sem aro' if m[1]=='s' else ' com aro', value)
+        value = re.sub(r'^tela (?:mt|motorola(?: moto)?|moto) (?=[a-z]\d+\w*\b)',
+                       'tela motorola ', value)
+        return value
+    if value.startswith('cabo '):
+        # Keep connector, length and any other qualifiers in order.
+        m = re.fullmatch(r'cabo (?:usb )?(?:(\w+) )?(tipo [a-z] \d+m)(?: (\w+))?', value)
+        if m and bool(m[1]) != bool(m[3]) and (m[1] or m[3]) != 'usb':
+            return 'cabo usb ' + m[2] + ' ' + (m[1] or m[3])
+    return value
+
+
+def _list_products(cur, lines):
+    # One snapshot per list. Resolve ambiguity before price or availability.
+    catalog = cur.execute("""SELECT id,name,sku,product_code,active FROM products""").fetchall()
+    index = {}
+    for row in catalog:
+        for field in ('name','sku','product_code'):
+            if row[field]:
+                key = _variant(row[field]) if field=='name' else row[field].strip().casefold()
+                index.setdefault(key, {})[row['id']] = row
+                if field == 'name' and re.match(r'^tela \w+ a\d{2}s?\b', key):
+                    short = 'tela ' + key.split(' ', 2)[2]
+                    index.setdefault(short, {})[row['id']] = row
+    result = []
+    for _, description, _ in lines:
+        matches = index.get(description.casefold(), {}) | index.get(_variant(description), {})
+        if not matches:
+            raise HTTPException(409, _MISSING_PRODUCT)
+        if len(matches)!=1 or not next(iter(matches.values()))['active']:
+            raise HTTPException(409, "Conferir variante e codigo ativo")
+        row = next(iter(matches.values()))
+        if (re.match(r'^tela a\d{2}s?\b', _variant(description))
+                and _variant(row['name']) != _variant(description)
+                and not _variant(row['name']).startswith('tela samsung ')
+                and description.casefold() not in {(row[k] or '').casefold() for k in ('sku','product_code')}):
+            raise HTTPException(409, _MISSING_PRODUCT)
+        result.append(row)
+    return result
+
+
+def _guard_list(cur, entry, customer, items, lines):
+    totals = {}
+    for item, (quantity, _, price) in zip(items, lines, strict=True):
+        key = str(item.product_id), int(price * 100)
+        totals[key] = totals.get(key, 0) + quantity
+    shape = sorted((sku, cents, qty) for (sku,cents),qty in totals.items())
+    signature = _token_hash(json.dumps([str(customer), shape]))
+    cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (signature,))
+    if cur.execute("""SELECT 1 FROM customer_orders WHERE customer_id=%s
+        AND metadata->>'wa4_list_v1'=%s LIMIT 1""", (customer,signature)).fetchone():
+        raise HTTPException(409, _REPEAT_LIST)
+    # Include retained pre-upgrade messages, even unresolved ones.
+    raw = ' '.join(entry['message_text'].split()).casefold()
+    if cur.execute("""SELECT 1 FROM print_agent_queue WHERE id<>%s AND sender=%s
+        AND lower(trim(regexp_replace(message_text,'[[:space:]]+',' ','g')))=%s LIMIT 1""",
+        (entry['id'],entry['sender'],raw)).fetchone():
+        raise HTTPException(409, _REPEAT_LIST)
+    return signature
+
+
+_REPEAT_LIST = "Possivel lista repetida. Conferir venda e usar pedido numerado."
+
+
+def _register_text_order(cur, queue_id, selected_origin, operator, automatic=False, selected_payment=None, *, proof=None, pending_intake=False):
+    from .main import CustomerOrderIn, CustomerOrderItemIn, _create_customer_order, _wa4_linked
+    from . import operational_catalog
+
+    entry = cur.execute("""SELECT * FROM print_agent_queue
+        WHERE id=%s AND message_id IS NOT NULL FOR UPDATE""", (queue_id,)).fetchone()
+    if not entry:
+        raise HTTPException(404, "Mensagem do WhatsApp 4 não encontrada")
+    if entry["order_id"]:
+        return {"order_id": entry["order_id"], "queue_id": queue_id}
+    _require_wa4_intake(entry)
+    if not automatic and (entry["sender"] in win.read(cur,win.SIMULATIONS) or entry["sender"] in _test_senders()):
+        raise HTTPException(409, "Remetente exclusivo de teste")
+    if not automatic and entry["sender"] not in load_settings(cur).senders:
+        raise HTTPException(409, "Confirme o remetente autorizado na fila WA4")
+    name, declared_origin, lines, customer_phone, order_number, declared_payment = parse_text_order(entry["message_text"])
+    if not order_number and (not automatic or proof != (queue_id, entry["sender"], entry["message_id"])):
+        raise HTTPException(409, "Conferir continuidade da entrada sem número")
+    if selected_origin and declared_origin and selected_origin != declared_origin:
+        raise HTTPException(422, "A origem escolhida difere da mensagem")
+    origin = declared_origin or selected_origin
+    if selected_payment and declared_payment and selected_payment != declared_payment:
+        raise HTTPException(422, "A forma de pagamento escolhida difere da mensagem")
+    payment = selected_payment or declared_payment
+    if payment == "nao_informado" and (order_number or not automatic or not entry.get("wa4_key_hash")):
+        raise HTTPException(409, "Conferir pagamento declarado")
+    if not payment and not order_number and not pending_intake:
+        raise HTTPException(409, "Confirme o pagamento")
+    if pending_intake and (order_number or payment or not entry.get("wa4_key_hash")):
+        raise HTTPException(409, "Conferir entrada")
+    if operational_catalog.configured():
+        raise HTTPException(409, "Confira o pedido manualmente no catálogo operacional")
+    if order_number:
+        customers = cur.execute(f"""SELECT id FROM contacts WHERE active AND contact_type='cliente'
+            AND (({_lookup_key('name')}={_lookup_key('%s')} OR
+                  {_lookup_key('commercial_name')}={_lookup_key('%s')})
+                 AND (%s::text IS NULL OR
+                      right(regexp_replace(coalesce(phone,''), '[^0-9]', '', 'g'), 11)=right(%s,11)))
+            LIMIT 2 FOR SHARE""", (name, name, customer_phone, customer_phone)).fetchall()
+        if len(customers) != 1:
+            raise HTTPException(409, "Confira o cliente no cadastro. O nome precisa identificar um único cliente ativo.")
+    else:
+        customers = _customer_for_list(cur, name, customer_phone)
+        resolved = _list_products(cur, lines)
+    items = []
+    for number, (quantity, description, price) in enumerate(lines, 1):
+        if not order_number:
+            products = [resolved[number-1]]
+        else:
+            products = cur.execute(f"""SELECT p.id,p.active FROM products p
+                WHERE {_lookup_key('p.name')}={_lookup_key('%s')}
+                   OR lower(p.product_code)=lower(%s) OR lower(p.sku)=lower(%s)
+                ORDER BY p.id LIMIT 2""", (description, description, description)).fetchall()
+        if len(products) > 1 or (products and not products[0]["active"]):
+            raise HTTPException(409, f"Confira o item {number}. Use o código de um produto ativo do catálogo.")
+        if products:
+            items.append(CustomerOrderItemIn(product_id=products[0]["id"], quantity=quantity))
+        elif entry["message_id"]:
+            raise HTTPException(409, _MISSING_PRODUCT)
+        elif len(description) > 220:
+            raise HTTPException(422, f"A descrição do item {number} excede 220 caracteres.")
+        else:
+            items.append(CustomerOrderItemIn(product_name=description, quantity=quantity, unit_price=price))
+    if not order_number:
+        signature = _guard_list(cur, entry, customers[0]["id"], items, lines)
+        product_ids = sorted({str(item.product_id) for item in items if item.product_id})
+        current_prices = {
+            row["id"]: row["price"] for row in cur.execute("""SELECT id,price,name,sku,product_code FROM products
+                WHERE id=ANY(%s::uuid[]) AND active AND availability_label='Dispon\u00edvel' ORDER BY id FOR NO KEY UPDATE""", (product_ids,)).fetchall()
+            if any(all(old[k]==row[k] for k in ("id","name","sku","product_code")) for old in resolved)
+        } if product_ids else {}
+        for number, (item, (_, _, price)) in enumerate(zip(items, lines, strict=True), 1):
+            if item.product_id and current_prices.get(item.product_id) != price:
+                raise HTTPException(409, f"Confira o valor ou a situação do item {number} no catálogo.")
+    if order_number:
+        order = cur.execute("""SELECT id,status,sale_origin,metadata FROM customer_orders
+            WHERE order_number=%s AND customer_id=%s FOR NO KEY UPDATE""",
+            (order_number, customers[0]["id"])).fetchone()
+        if order and not origin:
+            origin = order["sale_origin"]
+        if not order or order["status"] != "pronto" or order["sale_origin"] not in {None, origin}:
+            raise HTTPException(409, "Confira o número do pedido, o cliente e a origem na fila")
+        tracking = order["metadata"] or {}
+        if (tracking.get("inventory_tracking_version") != 1
+                or _wa4_linked(cur, order["id"], tracking)):
+            raise HTTPException(409, "Confira o histórico de estoque e o vínculo anterior do pedido")
+        checkout = cur.execute("SELECT payment_method,total_paid FROM customer_order_checkouts WHERE order_id=%s FOR UPDATE",
+                               (order["id"],)).fetchone()
+        if (not checkout or not checkout.get("payment_method")
+                or checkout["total_paid"] != sum(quantity * price for quantity, _, price in lines)
+                or (payment and checkout["payment_method"] != payment)):
+            raise HTTPException(409, "O pedido existente precisa ter pagamento confirmado")
+        # Validate and debit the same locked rows. A partial debit must never mark
+        # the entire order as posted or consume the remaining reservations.
+        paid_items = cur.execute("""SELECT id,product_id,quantity,status,unit_price_paid_snapshot
+            FROM customer_order_items WHERE order_id=%s
+            ORDER BY product_id,id FOR UPDATE""", (order["id"],)).fetchall()
+        paid_items = [row for row in paid_items if row["status"] not in {"cancelado", "indisponivel"}]
+        stored = {}
+        for row in paid_items:
+            if (row["status"] != "pronto" or not row["product_id"]
+                    or row["unit_price_paid_snapshot"] is None or row["quantity"] <= 0):
+                raise HTTPException(409, "Confira a liberação, o pagamento e o produto de todos os itens")
+            key = (row["product_id"], row["unit_price_paid_snapshot"])
+            stored[key] = stored.get(key, Decimal("0")) + row["quantity"]
+        expected = {}
+        for item, (_, _, price) in zip(items, lines, strict=True):
+            key = (item.product_id, price)
+            expected[key] = expected.get(key, Decimal("0")) + item.quantity
+        if not stored or stored != expected:
+            raise HTTPException(409, "Os itens da mensagem não coincidem com os itens registrados no pedido")
+        if cur.execute("SELECT 1 FROM print_agent_queue WHERE order_id=%s", (order["id"],)).fetchone():
+            raise HTTPException(409, "Esse pedido já foi vinculado na fila")
+        if cur.execute(
+                """SELECT 1 FROM audit_events WHERE event_type='order_stock_outflow'
+                   AND payload->>'order_id'=%s LIMIT 1""", (str(order["id"]),)).fetchone():
+            raise HTTPException(409, "Confira a baixa anterior antes de vincular o pedido")
+        if not origin:
+            raise HTTPException(409, "Confirme a origem comercial")
+        associate_message(cur, queue_id, order["id"], origin, operator)
+        _stage_whatsapp_stock(cur, order["id"], paid_items)
+        entry.update(order_id=order["id"], sale_origin=origin)
+        _save_coupon_snapshot(cur, entry, operator)
+        return {"order_id": order["id"], "queue_id": queue_id}
+    payload = CustomerOrderIn(customer_id=customers[0]["id"], source="whatsapp",
+                              sale_origin=origin, **({"print_message_origin": origin} if origin else {}),
+                              print_message_id=queue_id, items=items)
+    flags = {"pending_intake": True} if pending_intake else {"paid_print_intake": True}
+    order = _create_customer_order(payload, operator, connection=cur, **flags)
+    cur.execute("""UPDATE customer_orders SET metadata=coalesce(metadata,'{}'::jsonb)
+        || jsonb_build_object('wa4_list_v1',%s::text) WHERE id=%s""", (signature, order["id"]))
+    if pending_intake:
+        return {"order_id": order["id"], "queue_id": queue_id}
+    _confirm_paid_print_order(cur, order, payment, operator, automatic, queue_id)
+    entry.update(order_id=order["id"], sale_origin=origin)
+    _save_coupon_snapshot(cur, entry, operator)
+    return {"order_id": order["id"], "queue_id": queue_id}
+
+
+@router.post("/queue/{queue_id}/register-text")
+def register_text_order(queue_id: int, payload: TextOrderOrigin, request: Request):
+    from .main import _invalidate_product_caches, _panel_has
+
+    if not _panel_has(request, "orders:deliver"):
+        raise HTTPException(403, "Esta ação exige acesso à confirmação de pagamento")
+    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+        order = _register_text_order(cur, queue_id, payload.origin, actor(request),
+                                     selected_payment=payload.payment_method)
+    _invalidate_product_caches()
+    return order
+
+
+def _stage_whatsapp_stock(cur, order_id, items):
+    """Post each paid WhatsApp 4 line to physical inventory once."""
+    from .main import refresh_order_reservation_state
+
+    row = cur.execute("SELECT metadata FROM customer_orders WHERE id=%s FOR UPDATE", (order_id,)).fetchone()
+    if (row["metadata"] or {}).get("paid_print_stock_applied") is True:
+        return []
+    product_ids = sorted({str(item["product_id"]) for item in items if item["product_id"]})
+    balances = {str(product["id"]): product for product in cur.execute(
+        """SELECT id,stock_quantity,stock_counted_at FROM products
+           WHERE id=ANY(%s::uuid[]) ORDER BY id FOR UPDATE""", (product_ids,)
+    ).fetchall()} if product_ids else {}
+    if len(balances) != len(product_ids):
+        raise HTTPException(409, "Um produto do pedido não está no estoque")
+    effects = []
+    grouped = {}
+    for line in items:
+        sku = line["product_id"]
+        if sku not in grouped:
+            grouped[sku] = dict(line, quantity=Decimal("0"), line_ids=[])
+        grouped[sku]["quantity"] += Decimal(str(line["quantity"]))
+        grouped[sku]["line_ids"].append(str(line["id"]))
+    for item in grouped.values():
+        if item["product_id"] is None:
+            continue
+        product_id = str(item["product_id"])
+        balance = balances[product_id]
+        initialized = not balance["stock_counted_at"]
+        previous = Decimal("0") if initialized else Decimal(str(balance["stock_quantity"] or 0))
+        quantity = Decimal(str(item["quantity"]))
+        remaining = previous - quantity
+        balance.update(stock_quantity=remaining, stock_counted_at=True)
+        cur.execute("""UPDATE products SET stock_quantity=%s,stock_counted_at=COALESCE(stock_counted_at,now()),
+            updated_at=now() WHERE id=%s""", (remaining, item["product_id"]))
+        effect = {"product_id": product_id, "order_id": str(order_id), "order_item_id": str(item["id"]),
+                  "quantity": str(quantity), "previous_quantity": str(previous), "new_quantity": str(remaining),
+                  "opening_balance_initialized": initialized, "order_item_ids": item["line_ids"], "source": "whatsapp4"}
+        effects.append(effect)
+        cur.execute("""INSERT INTO audit_events(event_type,entity_type,entity_id,payload)
+            VALUES ('order_stock_outflow','product',%s,%s::jsonb)""", (item["product_id"], json.dumps(effect)))
+    cur.execute("""UPDATE customer_order_stock_reservations SET status='consumed',consumed_at=now(),updated_at=now()
+        WHERE order_id=%s AND status='active'""", (order_id,))
+    refresh_order_reservation_state(cur, order_id)
+    cur.execute("""UPDATE customer_orders SET updated_at=now(),
+        metadata=metadata || '{"paid_print_stock_applied":true}'::jsonb WHERE id=%s""", (order_id,))
+    return effects
+
+
+def _confirm_paid_print_order(cur, order, payment, operator, automatic, queue_id):
+    order_id = order["id"]
+    items = cur.execute("""SELECT id,product_id,quantity,unit_price_snapshot FROM customer_order_items
+        WHERE order_id=%s ORDER BY product_id,id FOR UPDATE""", (order_id,)).fetchall()
+    total = sum((item["quantity"] * item["unit_price_snapshot"] for item in items), Decimal("0"))
+    cash = total if payment == "dinheiro" else None
+    cur.execute("""INSERT INTO customer_order_checkouts
+        (order_id,pickup_method,recipient_name,pickup_notes,payment_method,total_paid,cash_received,cash_change,wa4_queue_id)
+        VALUES (%s,'outro',%s,'Retirada/entrega a definir',%s,%s,%s,%s,%s)""",
+        (order_id, order["customer_name_snapshot"], payment, total, cash, Decimal("0") if cash is not None else None, queue_id))
+    effects = _stage_whatsapp_stock(cur, order_id, items)
+    cur.execute("""UPDATE customer_order_items SET status='pronto',
+        unit_price_paid_snapshot=unit_price_snapshot,updated_at=now() WHERE order_id=%s""", (order_id,))
+    detail = {"payment_method": payment, "total_paid": str(total), "stock_outflows": effects,
+              "confirmed_by": operator, "paid_message": automatic}
+    cur.execute("UPDATE customer_orders SET status='pronto',updated_at=now() WHERE id=%s", (order_id,))
+    cur.execute("""INSERT INTO customer_order_events(order_id,event_type,old_status,new_status,description,created_by,metadata)
+        VALUES (%s,'pagamento_confirmado','solicitado','pronto',
+        'Pagamento informado na fila do WhatsApp 4',%s,%s::jsonb)""", (order_id, operator, json.dumps(detail)))
+    cur.execute("""INSERT INTO audit_events(event_type,entity_type,entity_id,payload)
+        VALUES ('order_payment_confirmed','customer_order',%s,%s::jsonb)""", (order_id, json.dumps(detail)))
+
+
+def _try_receiver_lock(conn):
+    return conn.execute("SELECT pg_try_advisory_xact_lock(%s)", (RECEIVER_SYNC_LOCK,)).fetchone()[0]
+
+
+def synchronize_messages(*, receive_only=False):
+    """Poll WAHA independently of the open UI and deduplicate with message IDs."""
+    with _db() as lock_conn, lock_conn.transaction():
+        locked = _try_receiver_lock(lock_conn)
+        if not locked:
+            return {"connected": True, "busy": True, "inserted": 0, "redacted": 0, "failed": 0}
+        result = _collect_locked(lock_conn, receive_only)
+    if result.pop("_invalidate", False):
+        from .main import _invalidate_product_caches
+        _invalidate_product_caches()
+    return result
+
+
+def _collect_locked(conn, receive_only):
+    keys_ready = conn.execute("SELECT to_regclass('print_agent_expired_keys')").fetchone()[0] is not None
+    return _sync_pages(conn, receive_only, keys_ready)
+
+
+def _wa4_identity(message, row, *, verified_lid=None):
+    """Only accept a canonical inbound ID, independent of delivery time."""
+    raw = message.get("id")
+    serial = raw.get("_serialized") if isinstance(raw, dict) else raw
+    if not serial or serial != row[0] or len(serial) >= 240:
+        return None
+    origin = verified_lid or row[1] + "@c.us"
+    if message.get("from") != origin or message.get("fromMe") is not False:
+        return None
+    match = re.fullmatch(r"false_" + re.escape(origin) + r"_([A-Za-z0-9]{12,160})", serial)
+    if not match:
+        return None
+    if isinstance(raw, dict) and (raw.get("id", match[1]) != match[1]
+            or raw.get("fromMe", False) is not False
+            or raw.get("remote", message["from"]) != message["from"]):
+        return None
+    return match[1]
+
+
+def _wa4_continuity(cur, receiver, host, cursors, eligible):
+    """Never create evidence from the current poll. Only advance a verified chain."""
+    if not eligible or not receiver or host != RECEIVER_HOST:
+        return set()
+    ready = cur.execute("""SELECT to_regclass('public.wa4_reconciled_sender') IS NOT NULL
+        AND to_regclass('public.print_agent_expired_keys') IS NOT NULL
+        AND to_regclass('public.wa4_expired_pair') IS NOT NULL
+        AND to_regclass('public.wa4_stable_coverage') IS NOT NULL
+        AND to_regclass('public.wa4_gap_origin') IS NOT NULL
+        AND to_regclass('public.wa4_first_sender') IS NOT NULL
+        AND to_regprocedure('public.wa4_lock_inventory()') IS NOT NULL AS ok""").fetchone()
+    if not ready["ok"]:
+        return set()
+    from psycopg.errors import LockNotAvailable, InsufficientPrivilege
+    try:
+        with cur.connection.transaction():
+            cur.execute("SELECT public.wa4_lock_inventory()")
+    except (LockNotAvailable, InsufficientPrivilege):
+        return set()
+    # A digest of an empty set is not evidence. Compare the entire frozen ledger.
+    proofs = cur.execute("""WITH ledger AS (
+        SELECT count(*) AS n, sha256(string_agg(digest,''::bytea ORDER BY digest)) AS fingerprint
+        FROM public.print_agent_expired_keys
+        HAVING count(*)>0 AND bool_and(octet_length(digest)=32) AND count(*)=count(DISTINCT digest)
+    ), covered AS (
+        SELECT pair.sender, count(*) AS n,
+               sha256(string_agg(pair.full_digest || pair.stable_digest,
+                                 ''::bytea ORDER BY pair.full_digest)) AS fingerprint
+        FROM public.wa4_expired_pair pair
+        LEFT JOIN public.print_agent_expired_keys f ON f.digest=pair.full_digest
+        LEFT JOIN public.print_agent_expired_keys k ON k.digest=pair.stable_digest
+        GROUP BY pair.sender
+        HAVING count(*)=count(f.digest) AND count(*)=count(k.digest)
+           AND bool_and(pair.full_digest<>pair.stable_digest)
+    )
+    SELECT c.sender,c.last_timestamp,c.xmin::text AS revision
+    FROM public.wa4_reconciled_sender p
+    JOIN public.print_agent_receiver_sync_state c ON c.sender=p.sender
+    LEFT JOIN public.wa4_stable_coverage a ON a.sender=p.sender
+        AND a.reconciliation_id=p.reconciliation_id AND a.complete IS TRUE
+    LEFT JOIN covered h ON h.sender=p.sender AND h.n=a.expected_pairs AND h.fingerprint=a.pair_sha256
+    LEFT JOIN ledger l ON true
+    LEFT JOIN public.wa4_first_sender b ON b.sender=p.sender
+         AND b.reconciliation_id=p.reconciliation_id AND b.witness_digest=p.witness_digest
+         AND b.receiver=p.receiver AND b.provider=p.provider AND b.session_name=p.session_name
+         AND b.first_boundary<=p.watermark AND b.valid_until>clock_timestamp()
+    WHERE p.receiver=%s AND p.provider=%s AND p.session_name=%s
+      AND p.sender=ANY(%s) AND p.complete IS TRUE AND p.valid_until>clock_timestamp()
+      -- Every orphan must have an independent, current attribution elsewhere.
+      AND NOT EXISTS (SELECT 1 FROM public.print_agent_expired_keys e
+          WHERE NOT EXISTS (SELECT 1 FROM public.wa4_expired_pair i
+              WHERE i.full_digest=e.digest OR i.stable_digest=e.digest)
+          AND NOT EXISTS (SELECT 1 FROM public.wa4_gap_origin g
+              WHERE g.digest=e.digest AND g.sender<>p.sender AND g.receiver=p.receiver
+                AND g.provider=p.provider AND g.session_name=p.session_name
+                AND g.valid_until>clock_timestamp()))
+      AND NOT EXISTS (SELECT 1 FROM public.wa4_gap_origin g WHERE g.sender=p.sender)
+      AND (
+          (h.sender IS NOT NULL AND p.ledger_count=l.n AND p.ledger_sha256=l.fingerprint
+           AND EXISTS (SELECT 1 FROM public.wa4_expired_pair k
+                       WHERE k.sender=p.sender AND k.stable_digest=p.witness_digest))
+          OR
+          (p.ledger_count=0 AND p.ledger_sha256 IS NULL AND b.sender IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM public.wa4_expired_pair x WHERE x.sender=p.sender)
+           AND NOT EXISTS (SELECT 1 FROM public.wa4_stable_coverage x WHERE x.sender=p.sender)
+           AND NOT EXISTS (SELECT 1 FROM public.print_agent_queue q
+                 WHERE q.message_id IS NOT NULL AND (q.sender IS NULL OR
+                     (q.sender=p.sender AND (q.message_occurred_at IS NULL OR
+                      q.message_occurred_at<=to_timestamp(b.first_boundary))))))
+      )
+      AND p.cursor_revision=c.xmin::text AND p.cursor_time=c.updated_at
+      AND p.watermark=c.last_timestamp AND c.last_timestamp>0
+      AND c.scan_until IS NULL AND c.scan_since IS NULL AND c.scan_offset=0
+    ORDER BY c.sender FOR UPDATE OF p,c""", (receiver,host,SESSION,sorted(eligible))).fetchall()
+    return {r["sender"] for r in proofs if r["sender"] in cursors
+            and cursors[r["sender"]]["revision"] == r["revision"]
+            and cursors[r["sender"]]["last_timestamp"] == r["last_timestamp"]}
+
+
+def _wa4_new_identity(cur, row, key):
+    if not key:
+        return False
+    # Check legacy representations as well as the canonical serialized ID.
+    aliases = [key, "false_" + row[1] + "@s.whatsapp.net_" + key]
+    phone_id = "false_" + row[1] + "@c.us_" + key
+    if phone_id != row[0]:
+        aliases.append(phone_id)
+    return not cur.execute("""SELECT 1 FROM public.print_agent_queue WHERE message_id=ANY(%s)
+        OR (sender=%s AND message_id<>%s AND right(message_id,length(%s))=%s)
+        UNION ALL SELECT 1 FROM public.print_agent_expired_keys WHERE digest=ANY(%s) LIMIT 1""",
+        (aliases, row[1], row[0], "_" + key, "_" + key, [hashlib.sha256(s.encode()).digest() for s in aliases])).fetchone()
+
+
+def _future_starts(cur, expected, host, cursors, eligible, now):
+    # A prospective boundary is never a certificate for prior traffic.
+    try:
+        settings = json.loads(os.getenv("WA4_FUTURE_STARTS", "{}"))
+    except ValueError:
+        return {}, {}
+    if not isinstance(settings, dict) or not expected or host != RECEIVER_HOST:
+        return {}, {}
+    ready, arm = {}, {}
+    for sender in sorted(eligible & settings.keys()):
+        start = settings[sender]
+        if type(start) is not int or not 0 < start < 4102444800:
+            continue
+        old = cursors.get(sender)
+        if old and (old["scan_until"] or old["scan_since"] or old["scan_offset"]):
+            continue
+        bound = cur.execute("""SELECT b.*,c.xmin::text AS rev,c.updated_at AS stamp
+            FROM public.wa4_sender_start b LEFT JOIN public.print_agent_receiver_sync_state c USING(sender)
+            WHERE b.sender=%s FOR UPDATE OF b""",(sender,)).fetchone()
+        if old and not cur.execute("""SELECT 1 FROM public.print_agent_receiver_sync_state
+                WHERE sender=%s AND xmin::text=%s FOR UPDATE""",(sender,old["revision"])).fetchone():
+            continue
+        if not bound:
+            if start > now and (not old or old["last_timestamp"] <= now):
+                arm[sender] = start
+        elif (old and bound["receiver"] == expected and bound["provider"] == host
+              and bound["session_name"] == SESSION and bound["start_epoch"] == start
+              and bound["watermark"] == old["last_timestamp"] <= now
+              and bound["cursor_revision"] == old["revision"] == bound["rev"]
+              and bound["cursor_updated_at"] == bound["stamp"]):
+            ready[sender] = start
+    return ready, arm
+
+
+def _sync_pages(conn, receive_only, keys_ready):
+    with conn.cursor(row_factory=dict_row) as cur:
+        schema = cur.execute("""SELECT to_regclass('print_agent_queue') AS queue_table,
+            to_regclass('print_agent_queue_events') AS events_table,
+            to_regclass('print_agent_receiver_sync_state') AS sync_table""").fetchone()
+        if not all(schema.values()):
+            return {"ready": False, "connected": False, "inserted": 0, "redacted": 0,
+                    "failed": 0, "detail": "Aplique as migrations do agente de impressão."}
+        config = load_settings(cur)
+        expected = receiver_number(cur)
+        original_senders = set(config.senders)
+        training = win.read(cur,win.SIMULATIONS)
+        cursors = {row["sender"]: row for row in cur.execute(
+            "SELECT sender,last_timestamp,scan_since,scan_until,scan_offset,xmin::text AS revision FROM print_agent_receiver_sync_state").fetchall()}
+    sellers_only = orders_only_enabled()
+    host, bots, checked, mismatch = discover(config.include_bot_numbers and not sellers_only, expected)
+    if sellers_only:
+        bots = []
+    if not host:
+        return {"connected": False, "inserted": 0, "redacted": 0, "bot_numbers": bots,
+                "checked": checked, "mismatch": mismatch, "receiver": expected}
+
+    incoming = []
+    gaps = set()
+    cursor_updates = {}
+    failed = 0
+    truncated = []
+    tests = _test_senders()
+    tests.update({n:t for n,t in training.items() if n in original_senders})
+    tests.pop(expected, None)
+    senders = sorted((set(config.senders) | set(bots)) - tests.keys()) + sorted(tests)
+    now_timestamp = int(datetime.now(timezone.utc).timestamp())
+    fresh = set()
+    if orders_only_enabled() and not receive_only and config.retention_days == 365:
+        try:
+            planned = json.loads(os.getenv("WA4_FUTURE_STARTS", "{}"))
+        except ValueError:
+            planned = {}
+        if isinstance(planned, dict):
+            fresh = {n for n, t in planned.items() if type(t) is int and now_timestamp < t < 4102444800
+                     and n in original_senders and n not in cursors}
+    for number in senders:
+        state = cursors.get(number)
+        last_timestamp = int(state["last_timestamp"]) if state else 0
+        scan_until = int(state["scan_until"]) if state and state["scan_until"] else now_timestamp
+        scan_since = (int(state["scan_since"]) if state and state["scan_until"] and state["scan_since"] is not None
+                      else max(0, (last_timestamp or (now_timestamp - RECEIVER_SYNC_INITIAL_LOOKBACK_SECONDS)) - 10))
+        if number in fresh:
+            scan_since = now_timestamp
+        if number in tests:
+            scan_since = max(scan_since, tests[number])
+            if scan_since > scan_until:
+                continue
+        chat = quote(number + "@c.us", safe="")
+        offset = int(state["scan_offset"] or 0) if state and state["scan_until"] else 0
+        pages = 0
+        complete = False
+        unresolved = False
+        while pages < RECEIVER_SYNC_MAX_PAGES:
+            path = (f"/api/{SESSION}/chats/{chat}/messages?limit={RECEIVER_SYNC_PAGE_SIZE}"
+                    f"&offset={offset}&filter.timestamp.gte={scan_since}&filter.timestamp.lte={scan_until}"
+                    f"&filter.fromMe=false&downloadMedia=false")
+            try:
+                messages = waha_get(path, host)
+                if not isinstance(messages, list):
+                    raise ValueError("Formato inesperado na lista de mensagens do WAHA")
+            except (HTTPError, URLError, TimeoutError, OSError, ValueError):
+                failed += 1
+                break
+            pages += 1
+            # A direct WAHA chat may return a private LID instead of the phone.
+            # Resolve on the verified receiver only. Never infer a phone from LID digits.
+            page = []
+            aliases = {}
+            unresolved = False
+            for message in messages:
+                envelope = message
+                source = str(message.get("from") or "")
+                if source.endswith("@lid"):
+                    if message.get("fromMe") is not False or message.get("participant"):
+                        continue
+                    if not re.fullmatch(r"[0-9]{1,24}@lid", source):
+                        unresolved = True
+                        break
+                    if source not in aliases:
+                        try:
+                            pair = waha_get(f"/api/{SESSION}/lids/{source[:-4]}", host)
+                        except (HTTPError, URLError, TimeoutError, OSError, ValueError):
+                            unresolved = True
+                            break
+                        if (not isinstance(pair, dict) or pair.get("lid") != source
+                                or phone_number(pair.get("pn")) != number):
+                            unresolved = True
+                            break
+                        aliases[source] = number + "@c.us"
+                    message = {**message, "from": aliases[source]}
+                parsed = incoming_order_message(message, number)
+                if parsed:
+                    stable = _wa4_identity(envelope, parsed, verified_lid=source if source in aliases else None)
+                    page.append((parsed, stable))
+                elif message.get("body") and not message.get("fromMe"):
+                    gaps.add(number)
+            if unresolved:
+                gaps.add(number)
+                failed += 1
+                break
+            incoming.extend(page)
+            if len(messages) < RECEIVER_SYNC_PAGE_SIZE:
+                complete = True
+                break
+            offset += RECEIVER_SYNC_PAGE_SIZE
+        if not complete and pages >= RECEIVER_SYNC_MAX_PAGES and not unresolved:
+            truncated.append(number)
+            cursor_updates[number] = {"last_timestamp": last_timestamp,
+                                      "scan_since": scan_since, "scan_until": scan_until,
+                                      "scan_offset": offset}
+        elif complete:
+            cursor_updates[number] = {"last_timestamp": scan_until,
+                                      "scan_since": None, "scan_until": None, "scan_offset": 0}
+
+    with conn.cursor(row_factory=dict_row) as cur:
+        config = load_settings(cur)
+        if (win.read(cur,win.SIMULATIONS) != training or receiver_number(cur) != expected
+                or set(config.senders) != original_senders):
+            return {"connected": False, "inserted": 0, "redacted": 0, "failed": 0}
+        allowed_now = set(config.senders) | (set(bots) if config.include_bot_numbers else set()) | set(tests)
+        redacted = 0
+        cutoff = None
+        restricted = not keys_ready or bool(cur.execute("SELECT 1 FROM app_settings WHERE chave='wa4_digest_history_incomplete'").fetchone())
+        if config.retention_days is not None and "retention_days" in config.model_fields_set:
+            cutoff = cur.execute("SELECT clock_timestamp() - %s * interval '1 day' AS ts",
+                                 (config.retention_days,)).fetchone()["ts"]
+        inserted = 0
+        registered = False
+        has_boundary = cur.execute("SELECT to_regclass('public.wa4_activation') AS t").fetchone()["t"] is not None
+        starts = {r["sender"]:r["started_at"].timestamp() for r in cur.execute(
+            "SELECT sender,started_at FROM wa4_activation WHERE used_at IS NULL FOR UPDATE").fetchall()} if has_boundary else {}
+        eligible = (set(config.senders) & set(cursor_updates)) - set(truncated) - gaps - set(starts) - tests.keys()
+        verified = set() if not has_boundary or restricted or mismatch or receive_only else _wa4_continuity(
+            cur, expected, host, cursors, eligible)
+        future, arm = {}, {}
+        if (orders_only_enabled() and not receive_only and not mismatch and not has_boundary
+                and not keys_ready and (cutoff is None or config.retention_days == 365)
+                and not cur.execute(
+                    "SELECT 1 FROM app_settings WHERE chave='wa4_digest_history_incomplete'").fetchone()):
+            future, arm = _future_starts(cur, expected, host, cursors, eligible & original_senders, now_timestamp)
+        restricted = not verified and not future
+        def pending(qid, reason):
+            cur.execute("UPDATE print_agent_queue SET wa4_review=%s WHERE id=%s AND order_id IS NULL",(reason,qid))
+            _record_event(cur, "wa4_review", queue_id=qid, operator="WA4", details={"reason":reason})
+        for row, stable_id in incoming:
+            if row[1] not in allowed_now:
+                continue
+            if row[1] in tests and (not row[4] or not tests[row[1]] <= row[4].timestamp() <= now_timestamp):
+                continue
+            if row[1] in fresh and row[4] and row[4].timestamp() < now_timestamp:
+                continue
+            if cutoff is not None:
+                if row[4] and row[4] < cutoff:
+                    continue
+                if not row[4]:
+                    cursor_updates.pop(row[1], None)
+                    failed += 1
+            if keys_ready and cur.execute("SELECT 1 FROM print_agent_expired_keys WHERE digest=%s",
+                                          (hashlib.sha256(row[0].encode()).digest(),)).fetchone():
+                continue
+            entry = cur.execute("""INSERT INTO print_agent_queue
+                (message_id,sender,message_text,suggested_order_number,message_occurred_at)
+                VALUES (%s,%s,%s,%s,%s) ON CONFLICT (message_id) DO NOTHING RETURNING id""", row).fetchone()
+            if not entry:
+                continue
+            inserted += 1
+            if row[1] in tests:
+                pending(entry["id"], _TEST_REVIEW)
+                if not receive_only:
+                    _prepare_training(cur,entry["id"],row[2],row[4])
+                continue
+            state = cursors.get(row[1])
+            boundary = max(state["last_timestamp"] if state else 0, starts.get(row[1], 0))
+            if receive_only:
+                pending(entry["id"], "Somente recepção")
+                continue
+            if (not boundary or not row[4] or row[4].timestamp() <= boundary
+                    or row[4].timestamp() > now_timestamp or len(row[0]) >= 240
+                    or (cutoff and row[4] < cutoff)):
+                pending(entry["id"], "Conferir novidade e vínculo anterior")
+                continue
+            try:
+                numbered, declared = parse_text_order(row[2])[4:]
+            except HTTPException:
+                pending(entry["id"], "Conferir lista")
+                continue
+            proof = None
+            prospective = not numbered and row[1] in future
+            if prospective:
+                if (declared not in (None, "nao_informado", "pix") or not stable_id or row[4].timestamp() <= future[row[1]]
+                        or cur.execute("""SELECT 1 FROM print_agent_queue WHERE id<>%s AND
+                            (sender=%s OR sender IS NULL) AND (message_id=%s OR right(message_id,length(%s))=%s
+                            OR wa4_key_hash=%s) LIMIT 1""",(entry["id"],row[1],stable_id,"_"+stable_id,
+                            "_"+stable_id,hashlib.sha256(stable_id.encode()).digest())).fetchone()):
+                    pending(entry["id"], "Conferir data, identidade ou pagamento")
+                    continue
+                cur.execute("UPDATE print_agent_queue SET wa4_key_hash=%s WHERE id=%s",
+                            (hashlib.sha256(stable_id.encode()).digest(),entry["id"]))
+                proof = (entry["id"], row[1], row[0])
+            elif not numbered:
+                if row[1] not in verified or not _wa4_new_identity(cur, row, stable_id):
+                    pending(entry["id"], "Conferir histórico")
+                    continue
+                proof = (entry["id"], row[1], row[0])
+            try:
+                with conn.transaction():
+                    registered = bool(_register_text_order(
+                        cur, entry["id"], None, "Agente WhatsApp 4", automatic=True, proof=proof,
+                        selected_payment="nao_informado" if prospective and declared is None else None)) or registered
+            except HTTPException as exc:
+                if exc.status_code not in {404, 409, 422}:
+                    raise
+                pending(entry["id"], exc.detail if exc.detail in (_MISSING_PRODUCT, _REPEAT_LIST) else "Conferir cliente, itens, preço ou vínculo")
+        for sender, cursor in cursor_updates.items():
+            if sender not in allowed_now:
+                continue
+            if sender in starts and sender not in tests:
+                cur.execute("UPDATE wa4_activation SET used_at=clock_timestamp() WHERE sender=%s AND used_at IS NULL",(sender,))
+            cur.execute("""INSERT INTO print_agent_receiver_sync_state
+                (sender,last_timestamp,scan_since,scan_until,scan_offset,updated_at)
+                VALUES (%s,%s,%s,%s,%s,now()) ON CONFLICT(sender) DO UPDATE SET
+                last_timestamp=GREATEST(print_agent_receiver_sync_state.last_timestamp,EXCLUDED.last_timestamp),
+                scan_since=EXCLUDED.scan_since,scan_until=EXCLUDED.scan_until,
+                scan_offset=EXCLUDED.scan_offset,updated_at=now()""",
+                (sender, cursor["last_timestamp"], cursor["scan_since"], cursor["scan_until"], cursor["scan_offset"]))
+            if sender in arm:
+                cur.execute("""INSERT INTO public.wa4_sender_start
+                    (sender,receiver,provider,session_name,start_epoch,watermark,cursor_revision,cursor_updated_at)
+                    SELECT sender,%s,%s,%s,%s,last_timestamp,xmin::text,updated_at
+                    FROM public.print_agent_receiver_sync_state WHERE sender=%s AND to_timestamp(%s)>clock_timestamp()
+                    ON CONFLICT DO NOTHING""",(expected,host,SESSION,arm[sender],sender,arm[sender]))
+            elif sender in future:
+                cur.execute("""UPDATE public.wa4_sender_start b SET watermark=c.last_timestamp,
+                    cursor_revision=c.xmin::text,cursor_updated_at=c.updated_at
+                    FROM public.print_agent_receiver_sync_state c WHERE c.sender=b.sender AND b.sender=%s""",(sender,))
+            if sender in verified:
+                # Only move an existing checkpoint, in the same transaction as the orders.
+                cur.execute("""UPDATE public.wa4_reconciled_sender p SET
+                    cursor_revision=c.xmin::text,cursor_time=c.updated_at,watermark=c.last_timestamp
+                    FROM public.print_agent_receiver_sync_state c
+                    WHERE p.sender=c.sender AND p.sender=%s""",(sender,))
+    return {"_invalidate": registered, "numbered_only": restricted, "ready": True, "connected": True, "busy": False, "inserted": inserted,
+            "redacted": redacted, "bot_numbers": bots, "checked": checked, "failed": failed,
+            "truncated_senders": truncated}
+
+
+@router.post("/sync")
+def synchronize():
+    return synchronize_messages(receive_only=receiver_only_enabled())
+
+
+# Read-only reason for unlinked legacy or redacted messages. Never backfill.
+_WA4_REASON = """COALESCE(wa4_review, CASE WHEN order_id IS NULL AND message_id IS NOT NULL
+    AND (wa4_intake IS NOT TRUE OR sender IS NULL OR message_text IS NULL)
+    THEN 'Conferir origem ou conteúdo WA4'
+    WHEN order_id IS NULL AND message_id IS NOT NULL AND suggested_order_number IS NULL
+    THEN 'Conferir histórico' END)"""
+
+
+@router.get("/wa4-review")
+def pending_summary(request: Request):
+    from .main import _panel_has
+    if not _panel_has(request, "settings:manage"):
+        raise HTTPException(403, "Acesso restrito")
+    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+        return cur.execute(f"""SELECT id,{_WA4_REASON} AS wa4_review,count(*) OVER () AS total
+            FROM print_agent_queue WHERE order_id IS NULL AND message_id IS NOT NULL
+            AND wa4_review IS DISTINCT FROM %s AND {_WA4_REASON} IS NOT NULL
+            ORDER BY id DESC LIMIT 5""", (_TEST_REVIEW,)).fetchall()
+
+
+@router.get("/queue")
+def queue(wa4: bool = False, before: int | None = None, pending: bool = False, training: bool = False):
+    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+        if training:
+            entries = cur.execute("""SELECT q.id, q.message_text, q.message_occurred_at,
+                q.payload_snapshot->>'training_state' AS training_state,
+                (SELECT jsonb_agg(jsonb_build_object('id',e.id,'actor',e.actor,'at',e.created_at,
+                   'action',e.details->>'action','text',e.details->>'text') ORDER BY e.id)
+                 FROM print_agent_queue_events e WHERE e.queue_id=q.id AND e.event_type='wa4_review') AS history
+                FROM print_agent_queue q WHERE q.wa4_review=%s AND q.order_id IS NULL
+                AND (%s::bigint IS NULL OR q.id<%s) ORDER BY q.id DESC LIMIT 20""",
+                (_TEST_REVIEW, before, before)).fetchall()
+            for entry in entries:
+                current = next((e['text'] for e in reversed(entry['history'] or [])
+                                if e['action'] == 'alterar'), entry['message_text'])
+                try:
+                    items = parse_text_order(current)[2]
+                    entry['units'] = sum(q for q, _, _ in items)
+                    entry['amount'] = str(sum(q * price for q, _, price in items))
+                except HTTPException:
+                    entry['units'] = None
+            return entries
+        rows = cur.execute(f"""SELECT q.*,o.order_number,o.customer_id,o.customer_name_snapshot AS customer_name,
+           (checkout.order_id IS NOT NULL) AS payment_confirmed,
+           COALESCE((SELECT jsonb_agg(jsonb_build_object('event_type',h.event_type,'actor',h.actor,
+               'created_at',h.created_at,'copies',h.copies,'details',h.details) ORDER BY h.created_at DESC)
+               FROM (SELECT event_type,actor,created_at,copies,details FROM print_agent_queue_events
+                     WHERE queue_id=q.id ORDER BY created_at DESC LIMIT 5) h),'[]'::jsonb) AS history
+           FROM (SELECT src.*, {_WA4_REASON} AS review_reason FROM print_agent_queue src) q LEFT JOIN customer_orders o ON o.id=q.order_id
+           LEFT JOIN customer_order_checkouts checkout ON checkout.order_id=o.id
+           WHERE q.wa4_review IS DISTINCT FROM %s AND (NOT %s OR q.message_id IS NOT NULL)
+             AND (NOT %s OR (q.order_id IS NULL AND q.review_reason IS NOT NULL AND q.message_id IS NOT NULL)) AND (%s::bigint IS NULL OR q.id < %s)
+           ORDER BY CASE WHEN %s THEN false ELSE q.issued_at IS NOT NULL END, q.id DESC
+           LIMIT 60""", (_TEST_REVIEW, wa4, pending, before if wa4 else None, before if wa4 else None, wa4)).fetchall()
+        for row in rows:
+            # A chave binária de deduplicação é interna e não pertence ao JSON da fila.
+            row.pop("wa4_key_hash", None)
+            row["wa4_review"] = row.pop("review_reason")
+        return rows
+
+
+class TestReviewAction(BaseModel):
+    version: int = Field(gt=0)
+    action: Literal["alterar", "cancelar", "trocar", "devolver", "reimprimir"]
+    text: str = Field(default="", max_length=2000)
+
+
+@router.post("/queue/{queue_id}/training")
+def review_test(queue_id: int, payload: TestReviewAction, request: Request):
+    """Append an exercise to the original review. Never touch a sale or stock."""
+    from .main import _panel_has
+    if payload.action in {"trocar", "devolver"} and not _panel_has(request, "returns:create"):
+        raise HTTPException(403, "Permissão de devolução necessária")
+    text = payload.text.strip()
+    if payload.action != "reimprimir" and not text:
+        raise HTTPException(422, "Informe os dados da alteração ou o motivo")
+    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+        if not cur.execute("""SELECT id FROM print_agent_queue WHERE id=%s
+                AND wa4_review=%s AND order_id IS NULL FOR UPDATE""", (queue_id, _TEST_REVIEW)).fetchone():
+            raise HTTPException(404, "Teste não encontrado")
+        history = cur.execute("""SELECT id,details->>'action' AS action FROM print_agent_queue_events
+            WHERE queue_id=%s AND event_type='wa4_review' ORDER BY id DESC""", (queue_id,)).fetchall()
+        if not history or history[0]["id"] != payload.version:
+            raise HTTPException(409, "O teste mudou. Atualize a lista antes de continuar.")
+        if payload.action != "reimprimir" and any(e["action"] == "cancelar" for e in history):
+            raise HTTPException(409, "Teste já cancelado")
+        if payload.action in {"alterar","cancelar"}:
+            cur.execute("""UPDATE print_agent_queue SET payload_snapshot=payload_snapshot ||
+                '{"training_state":"cancelled"}'::jsonb WHERE id=%s
+                AND payload_snapshot->>'training_state'='queued'""",(queue_id,))
+        _record_event(cur, "wa4_review", queue_id=queue_id, operator=actor(request),
+                      details={"reason": _TEST_REVIEW, "action": payload.action, "text": text})
+    return {"ok": True}
+
+
+@router.get("/orders")
+def orders(search: str = Query(..., min_length=1, max_length=120)):
+    term = search.strip()
+    if not term:
+        return []
+    digits = re.sub(r"\D", "", term) if re.fullmatch(r"[+\d ().-]+", term) else ""
+    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+        return cur.execute("""SELECT o.id,o.order_number,o.source,o.customer_id,o.customer_name_snapshot AS customer_name
+            FROM customer_orders o JOIN contacts c ON c.id=o.customer_id
+            JOIN customer_order_checkouts checkout ON checkout.order_id=o.id
+            WHERE o.status<>'cancelado' AND (o.order_number::text=%s OR c.name ILIKE %s
+                OR o.customer_name_snapshot ILIKE %s OR (%s <> '' AND
+                   (regexp_replace(coalesce(c.phone,''), '[^0-9]', '', 'g') LIKE %s OR
+                    regexp_replace(coalesce(o.customer_phone_snapshot,''), '[^0-9]', '', 'g') LIKE %s)))
+            ORDER BY o.requested_at DESC LIMIT 20""",
+            (term, f"%{term}%", f"%{term}%", digits, f"%{digits}%", f"%{digits}%")).fetchall()
+
+
+def actor(request):
+    user = getattr(request.state, "panel_user", {}) or {}
+    return str(user.get("display_name") or user.get("username") or "Operador")[:180]
+
+
+@router.get("/queue/{queue_id}/customers")
+def search_queue_customers(queue_id: int, search: str = Query(..., min_length=3, max_length=120)):
+    term = search.strip()
+    digits = re.sub(r"\D", "", term) if re.fullmatch(r"[+\d ().-]+", term) else ""
+    if len(term) < 3:
+        return []
+    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+        if not cur.execute("SELECT 1 FROM print_agent_queue WHERE id=%s AND order_id IS NOT NULL",
+                           (queue_id,)).fetchone():
+            raise HTTPException(404, "Pedido vinculado não encontrado")
+        return cur.execute("""SELECT id,name,phone FROM contacts WHERE contact_type='cliente' AND active
+            AND nullif(trim(phone),'') IS NOT NULL AND (name ILIKE %s OR commercial_name ILIKE %s OR
+                (%s <> '' AND regexp_replace(phone, '[^0-9]', '', 'g') LIKE %s))
+            ORDER BY name,id LIMIT 20""", (f"%{term}%", f"%{term}%", digits, f"%{digits}%")).fetchall()
+
+
+@router.post("/queue/{queue_id}/customer")
+def change_queue_customer(queue_id: int, payload: OrderCustomerChange, request: Request):
+    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+        entry = cur.execute("""SELECT id,order_id,issued_at FROM print_agent_queue
+            WHERE id=%s AND message_id IS NOT NULL FOR UPDATE""", (queue_id,)).fetchone()
+        if not entry or not entry["order_id"]:
+            raise HTTPException(404, "Pedido vinculado não encontrado")
+        order = cur.execute("""SELECT id,customer_id,status FROM customer_orders
+            WHERE id=%s FOR UPDATE""", (entry["order_id"],)).fetchone()
+        if order["customer_id"] == payload.customer_id:
+            return {"updated": False}
+        if (entry["issued_at"] or order["status"] != "solicitado" or
+                cur.execute("SELECT 1 FROM customer_order_checkouts WHERE order_id=%s",
+                            (order["id"],)).fetchone()):
+            raise HTTPException(409, "Edite o cliente antes de emitir o cupom ou confirmar o pedido")
+        customer = cur.execute("""SELECT id,name,phone,commercial_name FROM contacts
+            WHERE id=%s AND contact_type='cliente' AND active AND nullif(trim(phone),'') IS NOT NULL
+            FOR SHARE""", (payload.customer_id,)).fetchone()
+        if not customer:
+            raise HTTPException(404, "Selecione um cliente ativo com celular")
+        cur.execute("""UPDATE customer_orders SET customer_id=%s,customer_name_snapshot=%s,
+            customer_phone_snapshot=%s,customer_commercial_name_snapshot=%s,updated_at=now() WHERE id=%s""",
+            (customer["id"], customer["name"], customer["phone"], customer["commercial_name"], order["id"]))
+        cur.execute("UPDATE print_agent_queue SET payload_snapshot=NULL WHERE id=%s", (queue_id,))
+        cur.execute("""INSERT INTO audit_events(event_type,entity_type,entity_id,payload)
+            VALUES ('print_order_customer_reassigned','customer_order',%s,%s::jsonb)""",
+            (order["id"], json.dumps({"queue_id": queue_id, "actor": actor(request),
+                                      "previous_customer_id": str(order["customer_id"]),
+                                      "customer_id": str(customer["id"])})))
+        return {"updated": True}
+
+
+def lock_message(conn, queue_id, *, manual=False):
+    row = conn.execute(
+        "SELECT * FROM print_agent_queue WHERE id=%s AND message_id IS NOT NULL FOR UPDATE", (queue_id,)
+    ).fetchone()
+    if not row or row["order_id"]:
+        raise HTTPException(409, "A mensagem já foi vinculada ou não existe")
+    _require_wa4_intake(row)
+    if row["sender"] in win.read(conn,win.SIMULATIONS) or row["sender"] in _test_senders():
+        raise HTTPException(409, "Remetente exclusivo de teste")
+    if manual and row["sender"] not in load_settings(conn).senders:
+        raise HTTPException(409, "Confirme o remetente autorizado na fila WA4")
+
+
+def associate_message(conn, queue_id, order_id, origin, operator):
+    conn.execute(
+        "UPDATE print_agent_queue SET order_id=%s,sale_origin=%s,linked_by=%s,wa4_review=NULL WHERE id=%s",
+        (order_id, origin, operator, queue_id),
+    )
+    conn.execute(
+        "UPDATE customer_orders SET sale_origin=COALESCE(sale_origin,%s) WHERE id=%s",
+        (origin, order_id),
+    )
+    conn.execute(
+        """INSERT INTO customer_order_events(order_id,event_type,description)
+           VALUES (%s,'whatsapp_04_vinculado','Mensagem vinculada pelo Agente de impressão · WhatsApp 4')""",
+        (order_id,),
+    )
+    _record_event(conn, "order_linked", queue_id=queue_id, order_id=order_id, operator=operator,
+                  details={"sale_origin": origin, "channel": "whatsapp_04"})
+    return {"id": queue_id}
+
+
+@router.post("/queue")
+def link_order(payload: OrderLink, request: Request):
+    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+        order = cur.execute("""SELECT id,source,sale_origin FROM customer_orders WHERE id=%s
+            AND customer_id IS NOT NULL AND status<>'cancelado' FOR NO KEY UPDATE""", (payload.order_id,)).fetchone()
+        if not order:
+            raise HTTPException(404, "Pedido com cliente não encontrado")
+        if not cur.execute("SELECT 1 FROM customer_order_checkouts WHERE order_id=%s",
+                           (payload.order_id,)).fetchone():
+            raise HTTPException(409, "Vincule somente pedidos com pagamento confirmado")
+        if order.get("sale_origin") and order["sale_origin"] != payload.origin:
+            raise HTTPException(409, "A origem comercial informada difere da registrada no pedido")
+        existing = cur.execute("SELECT id FROM print_agent_queue WHERE order_id=%s", (payload.order_id,)).fetchone()
+        if existing:
+            if not payload.queue_id or payload.queue_id == existing["id"]:
+                return existing
+            raise HTTPException(409, "Este pedido já está registrado na fila")
+        if payload.queue_id:
+            lock_message(cur, payload.queue_id, manual=True)
+            row = associate_message(cur, payload.queue_id, payload.order_id, payload.origin, actor(request))
+        else:
+            row = cur.execute("""INSERT INTO print_agent_queue(order_id,sale_origin,linked_by)
+                VALUES (%s,%s,%s) RETURNING id""",
+                (payload.order_id, payload.origin, actor(request))).fetchone()
+            cur.execute("UPDATE customer_orders SET sale_origin=COALESCE(sale_origin,%s) WHERE id=%s",
+                        (payload.origin, payload.order_id))
+            _record_event(cur, "order_linked", queue_id=row["id"], order_id=payload.order_id,
+                          operator=actor(request), details={"sale_origin": payload.origin})
+        return row
+
+
+def _save_coupon_snapshot(cur, entry, operator):
+    order = cur.execute("""SELECT o.order_number,o.customer_name_snapshot AS customer_name,o.requested_at,
+            coalesce(s.seller_name_snapshot,o.metadata->>'seller_name') AS seller_name,
+            checkout.payment_method
+            FROM customer_orders o LEFT JOIN customer_order_sellers s ON s.order_id=o.id
+            JOIN customer_order_checkouts checkout ON checkout.order_id=o.id
+            WHERE o.id=%s AND o.status<>'cancelado'""", (entry["order_id"],)).fetchone()
+    if not order:
+        raise HTTPException(409, "O pedido precisa estar ativo e com pagamento confirmado")
+    items = cur.execute("""SELECT product_name_snapshot AS name,quantity,unit_snapshot AS unit,
+            coalesce(unit_price_paid_snapshot,unit_price_snapshot) AS price
+            FROM customer_order_items WHERE order_id=%s AND status NOT IN ('cancelado','indisponivel')
+            ORDER BY id""", (entry["order_id"],)).fetchall()
+    if not items:
+        raise HTTPException(409, "O pedido não possui itens ativos")
+    copies = 2
+    payload = {"queue_id": entry["id"], "copies": copies, "origin": entry["sale_origin"], "native_eligible": True,
+               "order": order, "items": items}
+    cur.execute("UPDATE print_agent_queue SET copies=%s,payload_snapshot=%s::jsonb WHERE id=%s",
+                (copies, json.dumps(payload, default=str), entry["id"]))
+    _record_event(cur, "coupon_prepared", queue_id=entry["id"], order_id=entry["order_id"],
+                  operator=operator, copies=copies, details={"sale_origin": entry["sale_origin"]})
+    return payload
+
+
+
+NATIVE_HEARTBEAT_KEY = "native_printer_heartbeat"
+NATIVE_TOKEN_PATH = "/run/secrets/native-printer-token"
+
+
+class NativePrintResult(BaseModel):
+    job_id: int = Field(gt=0)
+    accepted: bool
+
+
+def _native_printer_token():
+    from pathlib import Path
+
+    try:
+        token = Path(NATIVE_TOKEN_PATH).read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+    return token if len(token) >= 32 else ""
+
+
+def _authorize_native_printer(request):
+    expected = _native_printer_token()
+    scheme, _, supplied = request.headers.get("Authorization", "").partition(" ")
+    if scheme.lower() != "bearer" or not expected or not secrets.compare_digest(supplied.encode(), expected.encode()):
+        raise HTTPException(401, "Coletor de impressão não autorizado")
+
+
+def native_printer_ready(conn):
+    if not _native_printer_token():
+        return False
+    selection = win.read(conn, win.SELECTION)
+    if not selection or selection.get("mode") == "paused":
+        return False
+    report = win.report_for(win.collectors(conn), selection.get("station"))
+    if not report or not win.recent(report):
+        return False
+    row = conn.execute("SELECT valor FROM app_settings WHERE chave=%s", (NATIVE_HEARTBEAT_KEY,)).fetchone()
+    try:
+        heartbeat = datetime.fromisoformat(json.loads(row["valor"])) if row else None
+    except (ValueError, TypeError):
+        return False
+    return bool(heartbeat and heartbeat.tzinfo and heartbeat >= datetime.now(timezone.utc) - timedelta(seconds=45))
+
+
+def enqueue_counter_receipt(conn, order_id, operator):
+    entry = conn.execute("""INSERT INTO print_agent_queue(order_id,sale_origin,linked_by)
+        VALUES (%s,'presencial',%s) ON CONFLICT(order_id) DO NOTHING
+        RETURNING id,order_id,sale_origin""", (order_id, operator)).fetchone()
+    if entry:
+        _save_coupon_snapshot(conn, entry, operator)
+        return entry["id"]
+    return conn.execute("SELECT id FROM print_agent_queue WHERE order_id=%s", (order_id,)).fetchone()["id"]
+
+
+@router.post("/native/windows")
+def windows_inventory(payload: win.Inventory, request: Request):
+    _authorize_native_printer(request)
+    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+        result = win.notify(cur,payload)
+    result["agent_version"] = AGENT_VERSION
+    if payload.agent_version != AGENT_VERSION:
+        from pathlib import Path
+        script_path = Path(__file__).resolve().parent / "static" / "print-agent-windows.ps1"
+        try:
+            result["agent_update"] = base64.b64encode(
+                gzip.compress(script_path.read_bytes(), mtime=0)).decode("ascii")
+        except OSError:
+            pass
+    return result
+
+
+@router.get("/printer/windows")
+def windows_settings(request: Request):
+    _require_printer_admin(request)
+    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+        now = datetime.now(timezone.utc).timestamp()
+        selection = win.read(cur, win.SELECTION)
+        stations = win.collectors(cur, now)
+        rows = []
+        for report in sorted(stations.values(), key=lambda item: -(item.get("seen") or 0)):
+            row = dict(report)
+            row["online"] = win.recent(row, now)
+            row["is_selected"] = bool(selection and str(selection.get("station")) == str(row.get("station")))
+            rows.append(row)
+        latest = rows[0] if rows else win.read(cur, win.INVENTORY)
+        return {"inventory": latest, "online": win.recent(latest, now), "stations": rows,
+                "selection": selection, "server_time": now,
+                "tests": sorted(set(_test_senders()) | set(win.read(cur,win.SIMULATIONS))),
+                "senders": load_settings(cur).senders}
+
+
+@router.put("/printer/windows")
+def save_windows(payload: win.Selection, request: Request):
+    _require_printer_admin(request)
+    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+        selection = payload.model_dump(mode="json")
+        win.validate(selection,win.collectors(cur))
+        selection["revision"]=secrets.token_hex(16)
+        win.save(cur,win.SELECTION,selection)
+        return selection
+
+
+@router.post("/printer/training-sender")
+def enable_training(payload: win.TrainingSender, request: Request):
+    _require_printer_admin(request)
+    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+        cur.execute("SELECT pg_advisory_xact_lock(%s)", (RECEIVER_SYNC_LOCK,))
+        if payload.sender == receiver_number(cur) or payload.sender not in load_settings(cur).senders:
+            raise HTTPException(409,"Selecione um remetente autorizado, diferente do receptor.")
+        tests = win.read(cur,win.SIMULATIONS)
+        tests.setdefault(payload.sender, int(time.time())+1)
+        win.save(cur,win.SIMULATIONS,tests)
+        return {"ok":True}
+
+
+@router.get("/queue-revision")
+def queue_revision():
+    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+        return cur.execute("SELECT COALESCE(max(id),0)::text AS revision FROM print_agent_queue").fetchone()
+
+
+def _prepare_training(cur, qid, text, stamp):
+    try:
+        _, _, items, _, _, _ = parse_text_order(text)
+    except HTTPException:
+        return
+    payload = {"training":True,"copies":2,"origin":"whatsapp","training_state":"queued",
+               "order":{"order_number":"TESTE","customer_name":"SEM VALOR COMERCIAL",
+                        "requested_at":stamp.isoformat(),"seller_name":"TESTE"},
+               "items":[{"quantity":qty,"name":name,"price":str(price)} for qty,name,price in items]}
+    cur.execute("""UPDATE print_agent_queue SET payload_snapshot=%s::jsonb, copies=2
+        WHERE id=%s AND wa4_review=%s AND order_id IS NULL AND payload_snapshot IS NULL""",
+        (json.dumps(payload),qid,_TEST_REVIEW))
+
+
+def _claim_training(cur):
+    return cur.execute("""WITH job AS (
+        SELECT id FROM print_agent_queue WHERE order_id IS NULL AND wa4_review=%s
+        AND payload_snapshot->>'training_state'='queued' AND payload_snapshot->>'training'='true'
+        ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED)
+        UPDATE print_agent_queue q SET payload_snapshot=jsonb_set(q.payload_snapshot,'{training_state}','"claimed"')
+        FROM job WHERE q.id=job.id RETURNING q.id,q.payload_snapshot""",(_TEST_REVIEW,)).fetchone()
+
+
+@router.post("/native/next")
+def claim_native_receipt(request: Request):
+    _authorize_native_printer(request)
+    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+        supports_tests = win.active(cur,request.query_params)
+        cur.execute("""INSERT INTO app_settings(chave,valor,descricao) VALUES (%s,%s,%s)
+            ON CONFLICT (chave) DO UPDATE SET valor=EXCLUDED.valor""",
+            (NATIVE_HEARTBEAT_KEY, json.dumps(datetime.now(timezone.utc).isoformat()), "Última consulta do coletor térmico"))
+        entry = cur.execute("""SELECT q.id,q.order_id,q.payload_snapshot
+            FROM print_agent_queue q JOIN customer_orders o ON o.id=q.order_id
+            JOIN customer_order_checkouts checkout ON checkout.order_id=o.id
+            WHERE q.issued_at IS NULL AND q.payload_snapshot->>'native_eligible'='true' AND o.status<>'cancelado'
+            AND (o.metadata->'paid_print_stock_applied'='true'::jsonb OR
+                 (q.message_id IS NULL AND COALESCE(o.metadata->>'capture_channel','')<>'wa4'
+                  AND NOT (COALESCE(o.metadata,'{}'::jsonb) ? 'paid_print_stock_applied')
+                  AND NOT EXISTS (SELECT 1 FROM customer_order_events ev
+                                  WHERE ev.order_id=o.id AND ev.event_type='whatsapp_04_vinculado')))
+            ORDER BY q.id LIMIT 1 FOR UPDATE OF q SKIP LOCKED""").fetchone()
+        if not entry and supports_tests:
+            test = _claim_training(cur)
+            if test:
+                return {**test["payload_snapshot"],"queue_id":test["id"],"copies":2}
+        if not entry:
+            return None
+        cur.execute("""UPDATE print_agent_queue SET issued_at=now(),issued_by='Coletor térmico',
+            payload_snapshot=payload_snapshot || '{"native_state":"claimed"}'::jsonb WHERE id=%s""", (entry["id"],))
+        _record_event(cur, "coupon_print_authorized", queue_id=entry["id"], order_id=entry["order_id"],
+                      operator="Coletor térmico", copies=2, details={"channel": "thermal_spooler"})
+        return {**entry["payload_snapshot"], "queue_id": entry["id"], "copies": 2}
+
+
+@router.post("/native/result")
+def record_native_print_result(payload: NativePrintResult, request: Request):
+    _authorize_native_printer(request)
+    state = "spooled" if payload.accepted else "needs_review"
+    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+        row = cur.execute("""UPDATE print_agent_queue SET payload_snapshot=payload_snapshot ||
+            jsonb_build_object('native_state',%s::text)
+            WHERE id=%s AND payload_snapshot->>'native_state'='claimed' RETURNING order_id""",
+            (state, payload.job_id)).fetchone()
+        if row:
+            cur.execute("""INSERT INTO audit_events(event_type,entity_type,entity_id,payload)
+                VALUES (%s,'customer_order',%s,%s::jsonb)""",
+                ("native_print_" + state, row["order_id"], json.dumps({"job_id": payload.job_id, "copies": 2})))
+        else:
+            row = cur.execute("""UPDATE print_agent_queue SET payload_snapshot=payload_snapshot ||
+                jsonb_build_object('training_state',%s::text)
+                WHERE id=%s AND order_id IS NULL AND wa4_review=%s AND payload_snapshot->>'training_state'='claimed'
+                RETURNING id""",(state,payload.job_id,_TEST_REVIEW)).fetchone()
+    return {"recorded": bool(row)}
+
+
+@router.get("/native/agent-installer")
+def download_native_agent_installer(request: Request):
+    _require_printer_admin(request)
+    token = _native_printer_token()
+    if not token:
+        raise HTTPException(503, "Token do coletor nativo ainda não configurado no servidor")
+    from pathlib import Path
+    template = (Path(__file__).resolve().parent / "static" / "print-agent-windows.ps1").read_text(encoding="utf-8")
+    base = os.getenv("PUBLIC_PANEL_BASE_URL", "https://atual.cloudhoster.app/painel-operacional").rstrip("/")
+    config = json.dumps({"base_url": base, "token": token, "poll_seconds": 4, "label": ""}, ensure_ascii=False)
+    instalar = r'''$ErrorActionPreference = 'Stop'
+$src = Split-Path -Parent $MyInvocation.MyCommand.Path
+$dst = Join-Path $env:LOCALAPPDATA 'AtualPecas\Agente'
+New-Item -ItemType Directory -Force -Path $dst | Out-Null
+Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*AtualPecas\Agente\agente.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+Start-Sleep -Milliseconds 500
+Copy-Item -Force (Join-Path $src 'agente.ps1') (Join-Path $dst 'agente.ps1')
+Copy-Item -Force (Join-Path $src 'config.json') (Join-Path $dst 'config.json')
+$startup = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup'
+$vbs = Join-Path $startup 'AtualPecasAgente.vbs'
+$ps1 = Join-Path $dst 'agente.ps1'
+$line = 'CreateObject("WScript.Shell").Run "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""' + $ps1 + '""", 0, False'
+Set-Content -Path $vbs -Value $line -Encoding ASCII
+Start-Process wscript.exe -ArgumentList ('"' + $vbs + '"')
+Write-Host 'Agente Atual Pecas instalado e iniciado.'
+'''
+    cmd = "@echo off\r\npowershell -NoProfile -ExecutionPolicy Bypass -File \"%~dp0instalar.ps1\"\r\npause\r\n"
+    leia = ("Agente de impressao Atual Pecas - Windows\r\n\r\n"
+            "1. Extraia todos os arquivos deste ZIP para uma pasta.\r\n"
+            "2. Execute INSTALAR.cmd (duplo clique).\r\n"
+            "3. O agente inicia com o Windows e aparece no painel em Agente de impressao > Computador coletor.\r\n"
+            "4. No painel, clique em Usar como coletor na impressora desejada.\r\n"
+            "5. Para desinstalar, apague a pasta %LOCALAPPDATA%\\AtualPecas\\Agente e o atalho AtualPecasAgente.vbs da pasta Inicializar.\r\n")
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("agente.ps1", template)
+        archive.writestr("config.json", config)
+        archive.writestr("instalar.ps1", instalar)
+        archive.writestr("INSTALAR.cmd", cmd)
+        archive.writestr("LEIA-ME.txt", leia)
+    return Response(content=buffer.getvalue(), media_type="application/zip",
+                    headers={"Content-Disposition": 'attachment; filename="Agente_AtualPecas_Windows.zip"',
+                             "Cache-Control": "no-store"})
+
+
+@router.post("/queue/{queue_id}/issue")
+def prepare_print(queue_id: int, request: Request):
+    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+        device_id = _require_printer_lease(cur, request)
+        entry = cur.execute("SELECT * FROM print_agent_queue WHERE id=%s FOR UPDATE", (queue_id,)).fetchone()
+        if not entry or not entry["order_id"]:
+            raise HTTPException(409, "Vincule um pedido cadastrado antes de emitir o cupom")
+        order = cur.execute("""SELECT status,metadata FROM customer_orders
+            WHERE id=%s AND status<>'cancelado' FOR UPDATE""", (entry["order_id"],)).fetchone()
+        if not order:
+            raise HTTPException(409, "O pedido foi cancelado")
+        if not cur.execute("SELECT 1 FROM customer_order_checkouts WHERE order_id=%s",
+                           (entry["order_id"],)).fetchone():
+            raise HTTPException(409, "O cupom só pode ser impresso após confirmar o pagamento")
+        from .main import _guard_wa4
+        _guard_wa4(cur, entry["order_id"], order["metadata"], dispatch=True)
+        native = entry["payload_snapshot"] or {}
+        if native_printer_ready(cur) and native.get("native_eligible") and (
+                not entry["issued_at"] or native.get("native_state") == "claimed"):
+            raise HTTPException(409, "O cupom está sob controle do coletor térmico")
+        if entry["issued_at"] and entry["payload_snapshot"]:
+            if entry["copies"] != 2:
+                cur.execute("UPDATE print_agent_queue SET copies=2 WHERE id=%s", (queue_id,))
+            _record_event(cur, "coupon_reprinted", queue_id=queue_id, order_id=entry["order_id"],
+                          operator=actor(request), device_id=device_id, copies=2,
+                          details={"sale_origin": entry["sale_origin"]})
+            return {**entry["payload_snapshot"], "copies": 2, "reprint": True}
+        # Rebuild at first issue in case an operator edited the order after intake.
+        payload = _save_coupon_snapshot(cur, entry, actor(request))
+        cur.execute("UPDATE print_agent_queue SET issued_at=now(),issued_by=%s WHERE id=%s",
+                    (actor(request), queue_id))
+        _record_event(cur, "coupon_print_authorized", queue_id=queue_id, order_id=entry["order_id"],
+                      operator=actor(request), device_id=device_id, copies=payload["copies"])
+        return payload
+
+
+@router.post("/queue/{queue_id}/printed")
+def print_dialog_closed(queue_id: int, request: Request):
+    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+        device_id = _require_printer_lease(cur, request)
+        entry = cur.execute("SELECT id,order_id,copies,issued_at,sale_origin FROM print_agent_queue WHERE id=%s FOR UPDATE",
+                            (queue_id,)).fetchone()
+        if not entry or not entry["issued_at"]:
+            raise HTTPException(409, "Gere o cupom antes de registrar a impressão")
+        _record_event(cur, "print_dialog_closed", queue_id=queue_id, order_id=entry["order_id"],
+                      operator=actor(request), device_id=device_id, copies=entry["copies"],
+                      details={"sale_origin": entry["sale_origin"], "meaning": "print_dialog_closed_not_hardware_confirmation"})
+    return {"recorded": True, "physical_output_confirmed": False}
+
+
+@router.get("/storage")
+def storage_report():
+    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+        current = _record_storage_sample(cur)
+        history = cur.execute("""SELECT sample_date,database_bytes,print_queue_bytes,queue_rows,message_bodies
+            FROM print_agent_storage_samples ORDER BY sample_date DESC LIMIT 30""").fetchall()
+        config = load_settings(cur)
+    ascending = list(reversed(history))
+    daily_growth = None
+    if len(ascending) >= 2:
+        first, last = ascending[0], ascending[-1]
+        days = (last["sample_date"] - first["sample_date"]).days
+        if days > 0:
+            daily_growth = (last["database_bytes"] - first["database_bytes"]) / days
+    return {**current, "retention_days": config.retention_days,
+            "estimated_daily_growth_bytes": daily_growth,
+            "projection_days": (history[0]["sample_date"] - history[-1]["sample_date"]).days if len(history) > 1 else 0,
+            "samples": history,
+            "host_free_space_bytes": None,
+            "note": "A projeção estima o crescimento do banco. O espaço livre do disco do computador não é medido por este endpoint."}

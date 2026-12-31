@@ -77,7 +77,7 @@ O **servidor Wyse (`wyse1`, 192.168.0.152)** é o servidor de todos os sistemas 
   - `POST /api/print-agent/printer/release` (libera posse)
 - **Como o sistema sabe qual é o servidor:** cada computador/agente tem um `device_id` persistente; o admin escolhe o computador no painel; só o designado com lease válido pode emitir/imprimir. Troca de computador = selecionar o novo computador no painel (1 clique); o antigo perde a designação/posse automaticamente.
 - **Estado atual:** designado `servidorlink` (`1eac42e3-f7f7-4bf8-93f7-8839dde1c254`), sem lease ativo; inventário Windows vazio/offline.
-- **API nativa (agente Windows):** `/api/print-agent/native/next` e `/api/print-agent/native/result` exigem Bearer do arquivo `/run/secrets/native-printer-token` (ausente hoje no painel). Para o teste local usamos o caminho de lease/issue/printed.
+- **API nativa (agente Windows):** `/api/print-agent/native/windows`, `/native/next` e `/native/result` exigem Bearer do arquivo `/run/secrets/native-printer-token` (habilitado em 31/12/2026; cópia no host em `/home/master/projetos/AtualPecas/stack/secrets/native-printer-token`). O agente Windows usa essa via; o caminho lease/issue/printed ficou como legado/teste.
 
 ---
 
@@ -162,12 +162,23 @@ Ver `ESPEC_WIN_APP.md` (especificação v1.0). Resumo:
 
 ---
 
+## 7.1 Agente Windows nativo (implementado em 31/12/2026 — v20261231.5)
+
+- **Instalação:** botão **Baixar agente Windows** no painel gera ZIP (`INSTALAR.cmd`) com `agente.ps1`, `config.json` e inicialização automática (`AtualPecasAgente.vbs` na pasta Iniciar). Uma instalação por PC; futuras correções são aplicadas por **auto-atualização** (servidor envia script novo em `/native/windows`; agente troca e reinicia sozinho).
+- **Configuração no painel:** aba **Agente de impressão → Computador coletor** lista todos os computadores/agentes online e reconhece:
+  - impressoras USB/Serial (Bematech MP-4200 TH — COMx, VID_0B1B/PID_0003);
+  - impressoras instaladas no Windows, marcando a **padrão do Windows** (ex.: `MP-4200 TH` — porta `Bematech_COM3:`).
+  Botões: **Usar como coletor**, **Usar padrão do Windows**, **Atualizar computadores**, **Pausar impressão**. Trocar de computador = um clique; o antigo para de retirar cupons e o novo assume sem reinstalar/configurar nada.
+- **Impressão:** layout oficial (2 vias, ESC/POS); o agente imprime em processo filho isolado (timeout 20 s) e tenta automaticamente o alvo selecionado e o fallback COM ↔ fila do Windows. Erros vão para o diagnóstico exibido no painel (`environment`/`diagnostics`).
+- **Validado fisicamente:** pedido 183 pela COM3 serial e pela impressora padrão do Windows; banco restaurado após cada teste.
+- **Arquivos/rollback:** `coletor-windows-20261231/DEPLOY_ROLLBACK.md`; backups em `/home/backups/atualpecas/coletor-windows-panel-20261231/`.
+
 ## 8. Pontos ainda pendentes (não implementados)
 
 - **Etapa 2** do fluxo real da fila: **validada em 31/12/2026** (reassign → claim → issue → impressão física → printed) e banco restaurado ao estado anterior; ver `ETAPA2_RESULTADO_20261231.md`. Obs.: `_guard_wa4` exige `paid_print_stock_applied=true` em pedidos WA4 para `/issue` (definido temporariamente só no teste e restaurado).
-- **Autenticação do agente automático (bloqueio descoberto no teste da Etapa 2):** o proxy administrativo remove os headers `x-printer-device`/`x-printer-lease`; o fluxo de lease via URL pública `/painel-operacional/api/print-agent/...` não funciona de fora. O proxy só encaminha `Authorization: Bearer` para `/api/print-agent/native/{windows,next,result}`, mas o segredo `/run/secrets/native-printer-token` **não existe** no container do painel. Decidir com o proprietário (procedimento R-40 com backup/rollback): provisionar o token nativo no painel ou autorizar o proxy a repassar os headers de lease para sessões admin. Nada foi alterado.
+- **Autenticação do agente automático:** resolvida em 31/12/2026 pelo caminho nativo: token `/run/secrets/native-printer-token` habilitado no container do painel (cópia no host em `stack/secrets/native-printer-token`), proxy administrativo encaminha `Authorization: Bearer` para `/api/print-agent/native/{windows,next,result}`. Observação: se o container do painel for recriado, recriar o arquivo do token a partir da cópia do host (procedimento em `coletor-windows-20261231/DEPLOY_ROLLBACK.md`).
 - **Numeração do pedido** no formato **letra + 4 dígitos** em todo o sistema — aguardando definição da letra, se pedidos existentes são renumerados e regra pós-9999.
-- **Agente automático Ubuntu** (loop consultando a fila) e **app Windows**.
+- **Agente Windows:** versão atual é PowerShell + instalador ZIP/CMD + auto-atualização, validada; evolução futura para `.exe` autocontido com bandeja/ícone conforme `ESPEC_WIN_APP.md` (não obrigatória para operar).
 - **Configuração de impressora USB/IP no painel** (campos tipo, host/IP, porta, nome, largura 80 mm fixa, testar impressão) — hoje só há seleção Windows/caracteres.
 - **Manual operacional embutido** na tela de configurações do coletor e **indicador de última sincronização**.
 - **Registro automático**: 42 itens “Conferir lista” — revisar formato de pedido das vendedoras.

@@ -24,3 +24,17 @@
 ## Próximo passo (agente automático)
 - O agente automático precisa autenticar no painel para consumir a fila. Estado atual: o proxy administrativo remove `x-printer-device`/`x-printer-lease`; os endpoints nativos (`/api/print-agent/native/*`) exigem `Authorization: Bearer` com o segredo `/run/secrets/native-printer-token`, que **não existe no container do painel**.
 - Pendente de autorização expressa do proprietário (R-40): provisionar o token nativo no painel (procedimento reversível) ou autorizar repasse dos headers de lease pelo proxy; depois implantar o agente Windows (COM3) com layout oficial.
+
+
+## Resultado final — agente nativo e seleção pelo painel (31/12/2026)
+- Agente Windows atual: **v20261231.5** em `%LOCALAPPDATA%\AtualPecas\Agente` (instalado pelo botão **Baixar agente Windows**; auto-atualização validada de .2→.3→.4→.5 sem ação no PC).
+- Painel **Agente de impressão → Computador coletor**: lista o computador `DESKTOP-R7R6ECC` (station `57a140bc-4820-43fe-ac71-b8f34ca52ab9`) e reconhece:
+  - `MP-4200 TH` — porta `Bematech_COM3:` — **Padrão do Windows** (driver Bematech 4.0.1.36025 / serviço `bematech-usbcom`);
+  - `Bematech MP-4200 TH (COM3)` — USB / Serial (`USB\VID_0B1B&PID_0003`, COM3 115200 8N1).
+- Botões: **Usar como coletor**, **Usar padrão do Windows**, **Atualizar computadores**, **Pausar impressão**, **Baixar agente Windows**.
+- Testes fim-a-fim do pedido 183 (fila id=3) pelo fluxo nativo (`/native/next` → impressão → `/native/result`):
+  1. via **COM3 serial** → `spooled`, 2 vias confirmadas fisicamente;
+  2. via **impressora padrão do Windows** (`mode=default`) → `spooled`, 2 vias confirmadas fisicamente.
+- Após cada teste o banco foi restaurado (metadata do pedido 183, fila id=3 sem snapshot/issued, eventos > 175 e audit events nativos removidos); a configuração do coletor foi mantida (seleção atual: `manual` em `Bematech MP-4200 TH (COM3)`).
+- Observação operacional: após o Windows instalar o driver Bematech, foi necessário um ciclo de desligar/ligar a impressora + reconectar USB uma vez; depois disso tanto COM3 quanto a fila padrão funcionaram. O agente isola a impressão em processo filho (timeout 20 s), registra diagnóstico no painel e faz fallback COM ↔ fila do Windows.
+- Token nativo habilitado em `/run/secrets/native-printer-token` (cópia no host em `/home/master/projetos/AtualPecas/stack/secrets/native-printer-token`); se o container do painel for recriado, recriar o arquivo conforme `coletor-windows-20261231/DEPLOY_ROLLBACK.md`.

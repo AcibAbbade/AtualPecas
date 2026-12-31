@@ -162,3 +162,15 @@ Armazenado no Windows Credential Manager / `appSettings.json` na mesma pasta do 
   - Opção A: agente local em Python no Ubuntu que consulta o painel (`/api/print-agent/native/next`), imprime via `lp -d Bematech4200` (ou ESC/POS direto no `/dev/ttyACM0`) e confirma via `/api/print-agent/native/result`.
   - Opção B: aguardar o app Windows 10 no PC da loja.
 - O servidor Docker (`192.168.0.152`) continua apenas enfileirando cupons; o agente de impressão (Ubuntu ou Windows) é quem imprime fisicamente.
+
+
+---
+
+## 14. IMPLEMENTAÇÃO ATUAL (31/12/2026) — agente PowerShell com auto-atualização
+- Implementado na prática o agente nativo para Windows (v20261231.5), instalado pelo botão **Baixar agente Windows** no painel (ZIP com `INSTALAR.cmd`), com:
+  - descoberta automática de impressoras **USB/Serial (COM)** e filas do Windows (marcando a **padrão do Windows**);
+  - seleção do computador coletor e da impressora por botão no painel (`Usar como coletor` / `Usar padrão do Windows` / `Pausar impressão`), permitindo trocar de PC sem reinstalar;
+  - impressão no layout oficial (2 vias), em processo filho com timeout de 20 s e fallback COM ↔ fila Windows;
+  - auto-atualização do script pelo servidor (sem ação manual nos PCs);
+  - diagnóstico do dispositivo/fila enviado ao painel.
+- O `.exe` autocontido com bandeja/ícone citado nas seções anteriores permanece como evolução opcional; o fluxo operacional atual já usa o agente PowerShell validado fisicamente. Ver `coletor-windows-20261231/DEPLOY_ROLLBACK.md`.
