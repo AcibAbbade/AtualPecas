@@ -1,6 +1,6 @@
 # CONTRATO-AGENTES — DOCUMENTO ÚNICO, UNIFICADO E COMPLETO
 
-**Versão:** 2.1.0  
+**Versão:** 2.3.0  
 **Data:** 30/12/2026  
 **Autoridade final:** Acib Abbade de Castro — Abbade Técnologies  
 **Local oficial:** `/home/master/Documentos/Projeto Padrão/` (atalho `/home/master/Documentos/Kit-Start`)  
@@ -188,3 +188,49 @@
 Assinatura do Agente: ___________________________ Data: ___________
 
 *Este documento é de obrigatório cumprimento por todos os agentes (humanos e de IA) que trabalham com projetos Abbade Técnologies. Leitura obrigatória §0 (fases A-G) antes de qualquer ação.*
+### R-39 — Documentação obrigatória do workspace local e remotos GitHub
+**Origem:** Solicitação do proprietário (30/12/2026).  
+Todo agente deve documentar de forma clara e atualizada:
+- **Local físico do workspace local**: caminho completo no servidor onde o projeto está instalado (ex: `/home/master/Documentos/Projetos/<projeto>/`).
+- **Remotos GitHub**: URL completa do repositório GitHub (`git remote -v`), nome do repositório, organização/usuário proprietário, e se é público ou privado.
+- **URL do repositório**: link completo para o repositório no GitHub (ex: `https://github.com/AcibAbbade/Atual-Pecas-Oficial.git`).
+- **Branches principais**: branches principais e suas finalidades.
+- **Estado atual do Git**: último commit, mensagens recentes, arquivos não commitados.
+
+Essa documentação deve estar no `dados-projeto.md` do projeto e também ser comunicada ao proprietário sempre que houver alteração de workspace ou remoto.
+
+---
+
+## ATUALIZAÇÃO DE METADADOS
+
+| Metadado | Valor |
+|----------|-------|
+| Versão anterior | 2.2.0 |
+| Versão nova | 2.3.0 |
+| Data da atualização | 31/12/2026 |
+| Mudanças principais | Adicionada R-40: proibição de alterações com risco de falha (incidente 31/12/2026) |
+| Regras novas | R-40 |
+| Backup anterior | `/home/backups/atualpecas/backup-pre-promocional-20261230/` |
+| Nova política de backup | *Ver Seção 13 + R-38 (documentação de stack)* |
+
+---
+
+Assinatura do Agente: ___________________________ Data: ___________
+
+*Este documento é de obrigatório cumprimento por todos os agentes (humanos e de IA) que trabalham com projetos Abbade Técnologies. Leitura obrigatória §0 (fases A-G) antes de qualquer ação.*
+
+---
+
+### R-40 — Proibição de alterações com risco de falha (INCIDENTE 31/12/2026)
+**Origem:** Solicitação do proprietário (31/12/2026) após incidente que parou as respostas do bot-api.  
+É **proibido** qualquer agente executar, em produção, alteração que ofereça risco de causar falha como a do incidente de 31/12/2026 (bloqueio silencioso das respostas por versão errada de `pending_human_runtime.py` / mismatch de módulos / montagem incorreta).
+
+Regras obrigatórias:
+- Proibido substituir arquivos de módulos montados por versões de releases/overlays diferentes sem conferir compatibilidade e sem teste de aceite.
+- Proibido recriar container de produção sem backup do estado atual, rollback em 1 comando testado, teste de aceite definido e autorização explícita do proprietário.
+- Proibido alterar regras de human gate/handoff (`pending_human_runtime.py`, `ops_help.py`, `ops_human_bridge.py`, `fallback_sjc.py`, `continuidade.py`) sem testar conversa pausada e não pausada.
+- Proibido montar diretório de volume Docker como bind de arquivo (`/var/lib/docker/volumes/.../_data`) — deve vir do compose base (volume + subpath).
+- Todo deploy somente é considerado concluído após: health OK, teste de aceite (`tela a51` nas 3 sessões, saudação, campanha, rodapé) e logs limpos (sem `HUMAN_LOCK` generalizado, `ImportError`, `TypeError`, `IsADirectoryError`).
+- Em dúvida sobre o risco: **NÃO alterar; perguntar ao proprietário antes.**
+
+Documento detalhado: `REGRA_PROIBICAO_ALTERACOES_RISCO.md`.
