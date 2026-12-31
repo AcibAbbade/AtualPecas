@@ -150,3 +150,15 @@ Armazenado no Windows Credential Manager / `appSettings.json` na mesma pasta do 
 - Para testes imediatos no PC Ubuntu pode ser usado um agente local (CUPS/`lp` ou ESC/POS em `/dev/usb/lp*`); para produção, o app Windows no PC da loja.
 - O painel deve suportar configuração dos dois modos de impressão: **USB (fila Windows/CUPS)** e **Rede/IP (host + porta 9100)**, sempre **80 mm**, 2 vias.
 - Ver também: `INFRA_COLETOR_IMPRESSAO.md`.
+
+
+---
+
+## 13. NOTA ADICIONAL — AGENTE DE IA NO UBUNTU DA IMPRESSORA (31/12/2026)
+- O agente de IA roda no **PC Ubuntu `master-A320` (192.168.0.100)**, mesma máquina onde a **Bematech MP-4200 TH** está fisicamente conectada:
+  - Dispositivo: `/dev/ttyACM0` (serial, 115200 8N1)
+  - CUPS: fila `Bematech4200` (Local Raw Printer, padrão do sistema), `lp`/`lpr` disponíveis, CUPS ativo
+- Isso permite **testar a impressão automática agora**, antes do app Windows:
+  - Opção A: agente local em Python no Ubuntu que consulta o painel (`/api/print-agent/native/next`), imprime via `lp -d Bematech4200` (ou ESC/POS direto no `/dev/ttyACM0`) e confirma via `/api/print-agent/native/result`.
+  - Opção B: aguardar o app Windows 10 no PC da loja.
+- O servidor Docker (`192.168.0.152`) continua apenas enfileirando cupons; o agente de impressão (Ubuntu ou Windows) é quem imprime fisicamente.
