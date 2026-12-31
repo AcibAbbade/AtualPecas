@@ -41,3 +41,11 @@
 - Rollback do código: restaurar `print_agent.py.before`/`print-agent.js.before` no container do painel e reiniciar.
 - Rollback da configuração de treino: `UPDATE app_settings SET valor='{"5512988974666": 1797447673}' WHERE chave='wa4_training_since_v1';` (não recomendado — voltaria o 666 para treino sem estoque).
 - Dump `tables.sql` disponível para restauração completa das tabelas envolvidas, se necessário.
+
+
+## Ajustes após teste real (31/12/2026)
+- O parser aceita variações do cabeçalho de lista geradas no teste (`... do CLIENTE recebido e organizado:` e uma linha `Pedido` antes do cabeçalho), normalizando para `Pedido do CLIENTE recebido e organizado:`.
+- A conferência de catálogo para pedido WA4 pago passou a aceitar `availability_label` com maiúsculas/minúsculas (`DISPONÍVEL`/`Disponível`) e também vazio/NULL, mantendo a exigência de produto ativo e preço atual correspondente.
+- Cópias repetidas da mesma mensagem: a checagem de lista repetida ignora mensagens de treino (`TESTE WA4`) e duplicatas já marcadas (`Duplicata processada nesta execução`). No teste, ids 127/129/130 foram marcados como duplicata e apenas a id 131 virou pedido.
+- Pedido real de teste processado: **pedido 193** (cliente Eduardo Teodoro, 3 itens, total R$ 125,00), `metadata.admin_test=true`, `paid_print_stock_applied=true`, baixa de estoque registrada (2 produtos com saldo e 1 produto sem saldo contado ficou -1, estornável pelo cancelamento) e cupom impresso em 2 vias (`native_state=spooled`, `native_print_spooled`).
+- No painel (Ctrl+F5 → Agente de impressão → Pedidos e cupons), o pedido 193 mostra **Cancelar teste (estornar estoque)**; ao cancelar, o estoque volta (produtos com saldo restaurados e o de saldo -1 volta a 0), pedido/itens ficam `cancelado`, `stock_reversed=true`, snapshot `cancelled`.

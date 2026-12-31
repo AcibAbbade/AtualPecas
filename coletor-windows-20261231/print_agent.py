@@ -80,6 +80,7 @@ class CouponPrintAudit(BaseModel):
 
 
 _TEST_REVIEW = "TESTE WA4 · sem efeito comercial"
+_DUPLICATE_REVIEW = "Duplicata processada nesta execução"
 ADMIN_TEST_SENDER = "5512988974666"
 
 
@@ -609,7 +610,14 @@ def incoming_order_message(message, expected_sender):
 
 def parse_text_order(text):
     lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
+    if len(lines) > 1 and lines[0].casefold() == "pedido" and re.search(r"recebido\s+e\s+organizado\s*:", lines[1], re.I):
+        lines = lines[1:]
     header = re.fullmatch(r"Pedido\s+(?:#([1-9][0-9]{0,11})\s+)?([^:;]{2,180}):", lines[0], re.I) if lines else None
+    if not header and lines:
+        list_header = re.fullmatch(r".+?\bdo\s+(.+?)\s+recebido\s+e\s+organizado\s*:", lines[0], re.I)
+        if list_header:
+            lines[0] = "Pedido do " + list_header[1].strip() + " recebido e organizado:"
+            header = re.fullmatch(r"Pedido\s+(?:#([1-9][0-9]{0,11})\s+)?([^:;]{2,180}):", lines[0], re.I)
     if not header:
         raise HTTPException(422, "Use o cabeçalho Pedido NOME DO CLIENTE:")
     origin = None
@@ -761,9 +769,9 @@ def _guard_list(cur, entry, customer, items, lines):
     # Include retained pre-upgrade messages, even unresolved ones.
     raw = ' '.join(entry['message_text'].split()).casefold()
     if cur.execute("""SELECT 1 FROM print_agent_queue WHERE id<>%s AND sender=%s
-        AND wa4_review IS DISTINCT FROM %s
+        AND wa4_review IS DISTINCT FROM %s AND wa4_review IS DISTINCT FROM %s
         AND lower(trim(regexp_replace(message_text,'[[:space:]]+',' ','g')))=%s LIMIT 1""",
-        (entry['id'],entry['sender'],_TEST_REVIEW,raw)).fetchone():
+        (entry['id'],entry['sender'],_TEST_REVIEW,_DUPLICATE_REVIEW,raw)).fetchone():
         raise HTTPException(409, _REPEAT_LIST)
     return signature
 
@@ -846,7 +854,7 @@ def _register_text_order(cur, queue_id, selected_origin, operator, automatic=Fal
         product_ids = sorted({str(item.product_id) for item in items if item.product_id})
         current_prices = {
             row["id"]: row["price"] for row in cur.execute("""SELECT id,price,name,sku,product_code FROM products
-                WHERE id=ANY(%s::uuid[]) AND active AND availability_label='Dispon\u00edvel' ORDER BY id FOR NO KEY UPDATE""", (product_ids,)).fetchall()
+                WHERE id=ANY(%s::uuid[]) AND active AND (availability_label IS NULL OR lower(availability_label) IN ('disponível','disponivel')) ORDER BY id FOR NO KEY UPDATE""", (product_ids,)).fetchall()
             if any(all(old[k]==row[k] for k in ("id","name","sku","product_code")) for old in resolved)
         } if product_ids else {}
         for number, (item, (_, _, price)) in enumerate(zip(items, lines, strict=True), 1):

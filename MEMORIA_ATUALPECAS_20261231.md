@@ -36,6 +36,8 @@
 - Número **5512988974666** reconhecido como **Admin de Testes**; removido do modo treino (`wa4_training_since_v1={}`). Mensagem válida do 666 segue o fluxo real (pedido pago + baixa de estoque + cupom impresso automaticamente) e recebe `metadata.admin_test=true`.
 - Botão **Cancelar teste (estornar estoque)** no painel (fila): `POST /api/print-agent/queue/{id}/cancel-admin-test` devolve ao estoque as quantidades de `order_stock_outflow`, grava `order_stock_reversal`/`admin_test_order_cancelled`, cancela pedido/itens e marca snapshot `cancelled`; idempotente. Documentado em `REGRA_ADMIN_TESTES_666.md`; backup `/home/backups/atualpecas/admin-test-666-20261231/`; teste transacional com rollback OK.
 
+- Teste real do admin 666: mensagem id 131 virou **pedido 193** (Eduardo Teodoro, R$ 125,00, `admin_test=true`, `paid_print_stock_applied=true`, cupom `spooled` impresso em 2 vias); ids 127/129/130 duplicadas marcadas e ignoradas; parser flexível para `... do CLIENTE recebido e organizado:` e catálogo case-insensitive (`DISPONÍVEL`/NULL). Botão de cancelar teste com estorno disponível no painel.
+
 ## Pendências
 1. **Etapa 2 / fluxo automático:** **validado em 31/12/2026** — teste lease/issue/printed e depois fluxo nativo definitivo (`/native/windows` → `/native/next` → impressão → `/native/result`) com o pedido 183, 2 vias confirmadas fisicamente pela COM3 e pela impressora padrão do Windows; banco restaurado/verificado após cada teste. Token nativo provisionado no painel; pendência apenas de recriar `/run/secrets/native-printer-token` se o container do painel for recriado (procedimento documentado).
 2. **Numeração do pedido** letra + 4 dígitos em todo o sistema — aguardar definição da letra/regra (pedidos existentes? após 9999?).
