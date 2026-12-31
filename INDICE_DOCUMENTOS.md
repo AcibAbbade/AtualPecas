@@ -1,0 +1,26 @@
+# Índice da Documentação — Atual Peças (31/12/2026)
+
+| Documento | Conteúdo |
+|---|---|
+| `PADRAO_CUPOM_OFICIAL.md` | **Fonte de verdade do cupom**: layout aprovado, fontes, comandos ESC/POS, cortes, regras de conteúdo |
+| `DOCUMENTACAO_IMPRESSAO_COMPLETA.md` | Visão completa da impressão: coletor WA4, fila, lease/designação, agente Ubuntu, app Windows, regras e pendências |
+| `MEMORIA_ATUALPECAS_20261231.md` | Memória consolidada do projeto em 31/12/2026 (ambiente, bot, impressão, pendências) |
+| `ESPEC_CUPOM_LAYOUT.md` | Especificação resumida do layout do cupom (histórico) |
+| `ESPEC_WIN_APP.md` | Especificação do aplicativo Windows de impressão (USB + IP, 80 mm, admin, bandeja) |
+| `INFRA_COLETOR_IMPRESSAO.md` | Ambiente: servidor Wyse, Ubuntu master-A320, Windows 10 da loja, impressora Bematech |
+| `COMPROMISSO_IMPRESSAO_USB.md` | Compromisso de isolamento/segurança na implantação da impressão USB |
+| `ESTADO_FUNCIONAL_BOT_20261231.md` | Estado funcional confirmado do bot-api + comando de redeploy + causa do incidente |
+| `CHANGELOG_CAMPANHA_SESSAO.md` | Mudanças da campanha por sessão (coluna session em promotional_sent_log) |
+| `REGRA_VERSIONAMENTO_CRITICO.md` | Regra crítica de versionamento agressivo e documentação obrigatória |
+| `REGRA_PROIBICAO_ALTERACOES_RISCO.md` | R-40 — proibição de alterações com risco de falha (incidente 31/12/2026) |
+| `ROLLBACK_GUIDE.md` | Guia de rollback das mudanças (DB, código, painel, impressão) |
+| `RESUMO_FINAL_31122026.md` | Resumo executivo dos trabalhos de 31/12/2026 |
+| `CONTRATO-AGENTES.md` | Contrato de agentes v2.3.0 (Seções 16–26 + R-30–R-40) |
+| `CONTRATO-TRABALHO-GENERICO.md` | Contrato de trabalho padrão v2.2.0 |
+| `README_organizacional.md`, `START.md` | Documentos organizacionais do Kit-Start |
+
+## Cópias operacionais
+- Scripts locais do agente de impressão: `/home/master/atual-pecas-print-agent-20261231/`
+- Estado funcional bot-api: `/home/master/projetos/AtualPecas/stack/runtime-releases/estado-funcional-bot-api-20261231/`
+- Backups: `/home/backups/atualpecas/`
+- Repositório GitHub: `git@github.com:AcibAbbade/AtualPecas.git` (branch `master`)

@@ -1,0 +1,41 @@
+# Memória do Projeto Atual Peças — 31/12/2026
+
+## Ambiente
+- **Servidor de todos os sistemas:** `wyse1` (192.168.0.152) — Dell Wyse 5070 Thin Client, Ubuntu 22.04.5, 29 GiB RAM — hospeda 36 containers de várias stacks (Atual Peças, Servmil, Ponto7, Abbade, Logcol, Portainer). **NÃO está fisicamente na loja** (rede diferente).
+- **Atual Peças (stack):** `atual-pecas-basic` — containers: `bot-api`, `panel-primary`, `bd`, `redis`, `bot-router`, `ingress-primary`, `admin-primary`, `log-exporter`, `filtro-eventos-corte`, `cloudflared`; WAHA `atual-waha-webjs-canais` (4 sessões).
+- **PC atual do agente/proprietário:** Ubuntu `master-A320` (192.168.0.100) com a **impressora Bematech MP-4200 TH USB** conectada (`/dev/ttyACM0`, 115200 8N1; CUPS `Bematech4200` bloqueado por AppArmor).
+- **PC da loja:** Windows 10 (futuro app de impressão). Loja acessa o sistema via túnel `https://atual.cloudhoster.app/painel-operacional/` (LAN remota não acessível).
+- **Acesso:** SSH `master@192.168.0.152` com chave `~/.ssh/ssh-key-wyse-152`; painel LAN `http://192.168.0.152:8089/painel-operacional/`; login admin `SILVANA/SILVANA` (portal admin também).
+
+## Bot / WhatsApp
+- 3 canais no bot-api: `atual` (WhatsApp 1 – Yasmin), `atual-02` (WhatsApp 2 – Jessica), `atual-03` (WhatsApp 3 – Eduarda). Sessão `atual-04` (WhatsApp 4 – Isabela, 5512991350730) é o **coletor WA4** (sem webhook; polling do painel).
+- **Estado funcional do bot-api restaurado (31/12 ~11:55):** montagens exatas do `restore-mounts.json` do estado funcional documentado; ver `ESTADO_FUNCIONAL_BOT_20261231.md` e `/home/master/projetos/AtualPecas/stack/runtime-releases/estado-funcional-bot-api-20261231/`.
+- **Incidente 31/12:** versão errada de `pending_human_runtime.py` (wa4-bot-separa-20261207-v2 em vez de tem-sjc-20261213/candidate) causou `HUMAN_LOCK` em massa; corrigido com remontagem exata do estado funcional. Regra R-40 criada.
+- **Campanha/rodapé:** rodapé permanente em `app_settings.mensagem_promocional`; campanha Ano Novo (programa 1) ativa até 03/01/2027 23:59 BRT, horário 09:00–23:59, `all_messages`, repeat 10 dias. Dedupe por cliente+session (coluna `session` em `promotional_sent_log`).
+- **Saudação/produto:** respostas padrão funcionando ("Bom dia amg! Tem Sim", preços, rodapé). `tela a51` → resposta completa com 3 preços.
+- **Contrato:** `CONTRATO-AGENTES.md` v2.3.0 (R-30–R-40) e `CONTRATO-TRABALHO-GENERICO.md` v2.2.0; regra de versionamento agressivo; proibição de alterações de risco (R-40).
+
+## Coletor WA4 / Impressão
+- Fila `print_agent_queue`: 47 recebidas, 44 sem vínculo, 3 vinculadas, 0 cupons preparados, 42 em “Conferir lista”.
+- Designação do coletor: `print_agent_printer_lease` atualmente designado `servidorlink` (`1eac42e3-...`) sem lease ativo; inventário Windows vazio/offline.
+- **Testes de impressão USB bem-sucedidos no Ubuntu:**
+  - Envio direto ESC/POS para `/dev/ttyACM0` (CUPS bloqueado por AppArmor).
+  - Corte: `ESC m` = parcial (ponto unido) / `ESC i` = total **no modo ESC/Bema**; **no modo ESC/POS** (ativado com `GS F9 20 31` + `ESC @`): `GS V 1` parcial / `GS V 0` total.
+  - Fonte: modo ESC/POS necessário para `GS !` (tamanho). Testados comandos que **não funcionam/travam**: `ESC !`, `ESC W`, `GS w`, `GS V` sem modo ESC/POS.
+- **Layout oficial aprovado do cupom:** `PADRAO_CUPOM_OFICIAL.md` (80 mm, 2 vias, título ATUAL PECAS clássico negrito 2x2 centralizado, corpo Font A normal 40+2 colunas, valores à direita na mesma linha do item, sem contadores, sem texto promocional, Vendedora/Pagamento/Tipo pedido no fim, 3 linhas antes do corte).
+- **Documentação de impressão:** `DOCUMENTACAO_IMPRESSAO_COMPLETA.md`.
+- **Scripts locais:** `/home/master/atual-pecas-print-agent-20261231/` (`agent_readonly.py`, `agent_order_readonly.py`, `test_print.py`, testes de calibração, `NOTES.md`, `ROLLBACK.md`).
+- **Backups:** `/home/backups/atualpecas/` (código/DB), `print-etapa2-20261231/` (lease-row, queue3-row, tables-backup.sql, max-event-id). Nenhuma alteração de DB feita na Etapa 1.
+
+## Pendências
+1. **Etapa 2** (lease/issue/printed) com backup/restauração — aguardando autorização. Obs.: `_guard_wa4` exige `paid_print_stock_applied=true` para `/queue/{id}/issue` em pedidos WA4 (nenhum dos 3 vinculados tem).
+2. **Numeração do pedido** letra + 4 dígitos em todo o sistema — aguardar definição da letra/regra (pedidos existentes? após 9999?).
+3. **Agente automático Ubuntu** (polling da fila) + **app Windows 10** (USB + IP 9100, 80 mm, 2 vias) — replicar layout oficial.
+4. **Tela de configuração de impressora** no painel: tipo USB/Rede, host/IP, porta 9100, nome, largura 80 mm fixa, testar impressão, “Tornar este computador servidor de impressão”, manual embutido, indicador de última sincronização.
+5. Revisão dos 42 itens “Conferir lista” (formato de pedido das vendedoras).
+
+## Regras críticas
+- **Isolamento absoluto** (D-007/R-29/R-34–R-37): só stack `atual-pecas-basic`; nunca tocar em ponto7/servmil/abbade/logcol/portainer.
+- **R-40:** proibido alteração com risco de falha (trocar módulos/versões, recriar container sem backup/rollback/teste, mexer em human gate sem teste, montar volume Docker como bind de arquivo); em dúvida, parar e perguntar.
+- **Versionamento agressivo:** Git + GitHub reconciliado a cada mudança; commits semânticos; documentar tudo.
+- **Segredos:** apenas localização, nunca valores.
