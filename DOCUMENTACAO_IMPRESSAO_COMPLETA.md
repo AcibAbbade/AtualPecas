@@ -95,6 +95,8 @@ Diretório: `/home/master/atual-pecas-print-agent-20261231/`
 | `PADRAO_CUPOM_OFICIAL.md` | Padrão oficial do layout (fonte de verdade) |
 | `agent_readonly.py` | Login painel, **GET** fila WA4, renderiza/print cupom; funções reutilizáveis `render_coupon`, `montar_bytes`, `enviar_direto`; `--dry-run` gera binário sem imprimir |
 | `agent_order_readonly.py` | **GET** de um pedido real (`/api/orders/{uuid}`) e imprime cupom (somente leitura) |
+| `agent_auto.py` | Agente automático (loop): modo padrão **DRY-RUN** (só GET); `--execute` opera com lease/issue/printed; `--designate` só com autorização expressa |
+| `device.json` | Identidade persistente do computador (`device_id` + rótulo) para o agente |
 | `test_print.py` | Cupom de teste fixo 2 vias |
 | `test_*.py` | Scripts de calibração/testes (largura, margem, corte, título, formato) |
 | `cupom_*.bin` | Últimos arquivos ESC/POS gerados |
