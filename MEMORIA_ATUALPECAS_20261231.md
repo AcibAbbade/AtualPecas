@@ -23,12 +23,12 @@
   - Corte: `ESC m` = parcial (ponto unido) / `ESC i` = total **no modo ESC/Bema**; **no modo ESC/POS** (ativado com `GS F9 20 31` + `ESC @`): `GS V 1` parcial / `GS V 0` total.
   - Fonte: modo ESC/POS necessário para `GS !` (tamanho). Testados comandos que **não funcionam/travam**: `ESC !`, `ESC W`, `GS w`, `GS V` sem modo ESC/POS.
 - **Layout oficial aprovado do cupom:** `PADRAO_CUPOM_OFICIAL.md` (80 mm, 2 vias, título ATUAL PECAS clássico negrito 2x2 centralizado, corpo Font A normal 40+2 colunas, valores à direita na mesma linha do item, sem contadores, sem texto promocional, Vendedora/Pagamento/Tipo pedido no fim, 3 linhas antes do corte).
-- **Documentação de impressão:** `DOCUMENTACAO_IMPRESSAO_COMPLETA.md`.
+- **Documentação de impressão:** `DOCUMENTACAO_IMPRESSAO_COMPLETA.md`; resultado do teste Etapa 2 em `ETAPA2_RESULTADO_20261231.md`.
 - **Scripts locais:** `/home/master/atual-pecas-print-agent-20261231/` (`agent_readonly.py`, `agent_order_readonly.py`, `test_print.py`, testes de calibração, `NOTES.md`, `ROLLBACK.md`).
 - **Backups:** `/home/backups/atualpecas/` (código/DB), `print-etapa2-20261231/` (lease-row, queue3-row, tables-backup.sql, max-event-id). Nenhuma alteração de DB feita na Etapa 1.
 
 ## Pendências
-1. **Etapa 2** (lease/issue/printed) com backup/restauração — aguardando autorização. Obs.: `_guard_wa4` exige `paid_print_stock_applied=true` para `/queue/{id}/issue` em pedidos WA4 (nenhum dos 3 vinculados tem).
+1. **Etapa 2** (lease/issue/printed): **testada com sucesso em 31/12/2026** (pedido 183, impressão física 2 vias) e banco restaurado/verificado (`ETAPA2_RESULTADO_20261231.md`). Bloqueio novo identificado: o proxy administrativo remove `x-printer-device`/`x-printer-lease`, e o token nativo `/run/secrets/native-printer-token` está ausente no container do painel; o agente automático externo precisa de uma dessas vias habilitada (decisão do proprietário, R-40).
 2. **Numeração do pedido** letra + 4 dígitos em todo o sistema — aguardar definição da letra/regra (pedidos existentes? após 9999?).
 3. **Agente automático Ubuntu** (polling da fila) + **app Windows 10** (USB + IP 9100, 80 mm, 2 vias) — replicar layout oficial.
 4. **Tela de configuração de impressora** no painel: tipo USB/Rede, host/IP, porta 9100, nome, largura 80 mm fixa, testar impressão, “Tornar este computador servidor de impressão”, manual embutido, indicador de última sincronização.

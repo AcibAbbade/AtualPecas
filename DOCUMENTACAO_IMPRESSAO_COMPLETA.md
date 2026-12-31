@@ -164,7 +164,8 @@ Ver `ESPEC_WIN_APP.md` (especificação v1.0). Resumo:
 
 ## 8. Pontos ainda pendentes (não implementados)
 
-- **Etapa 2** do fluxo real da fila: designar este Ubuntu como coletor (lease), `/queue/{id}/issue`, imprimir e `/queue/{id}/printed`, com backup/restauração de `print_agent_printer_lease`, `print_agent_queue`, `print_agent_queue_events` — aguardando autorização expressa. Obs.: `_guard_wa4` exige `paid_print_stock_applied=true` em pedidos WA4 para `/issue`; sem isso retorna 409.
+- **Etapa 2** do fluxo real da fila: **validada em 31/12/2026** (reassign → claim → issue → impressão física → printed) e banco restaurado ao estado anterior; ver `ETAPA2_RESULTADO_20261231.md`. Obs.: `_guard_wa4` exige `paid_print_stock_applied=true` em pedidos WA4 para `/issue` (definido temporariamente só no teste e restaurado).
+- **Autenticação do agente automático (bloqueio descoberto no teste da Etapa 2):** o proxy administrativo remove os headers `x-printer-device`/`x-printer-lease`; o fluxo de lease via URL pública `/painel-operacional/api/print-agent/...` não funciona de fora. O proxy só encaminha `Authorization: Bearer` para `/api/print-agent/native/{windows,next,result}`, mas o segredo `/run/secrets/native-printer-token` **não existe** no container do painel. Decidir com o proprietário (procedimento R-40 com backup/rollback): provisionar o token nativo no painel ou autorizar o proxy a repassar os headers de lease para sessões admin. Nada foi alterado.
 - **Numeração do pedido** no formato **letra + 4 dígitos** em todo o sistema — aguardando definição da letra, se pedidos existentes são renumerados e regra pós-9999.
 - **Agente automático Ubuntu** (loop consultando a fila) e **app Windows**.
 - **Configuração de impressora USB/IP no painel** (campos tipo, host/IP, porta, nome, largura 80 mm fixa, testar impressão) — hoje só há seleção Windows/caracteres.

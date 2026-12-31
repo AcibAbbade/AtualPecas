@@ -4,6 +4,7 @@
 |---|---|
 | `PADRAO_CUPOM_OFICIAL.md` | **Fonte de verdade do cupom**: layout aprovado, fontes, comandos ESC/POS, cortes, regras de conteúdo |
 | `DOCUMENTACAO_IMPRESSAO_COMPLETA.md` | Visão completa da impressão: coletor WA4, fila, lease/designação, agente Ubuntu, app Windows, regras e pendências |
+| `ETAPA2_RESULTADO_20261231.md` | Resultado do teste real da fila (reassign/claim/issue/printed), restauração verificada e bloqueio do proxy/token nativo |
 | `MEMORIA_ATUALPECAS_20261231.md` | Memória consolidada do projeto em 31/12/2026 (ambiente, bot, impressão, pendências) |
 | `ESPEC_CUPOM_LAYOUT.md` | Especificação resumida do layout do cupom (histórico) |
 | `ESPEC_WIN_APP.md` | Especificação do aplicativo Windows de impressão (USB + IP, 80 mm, admin, bandeja) |
