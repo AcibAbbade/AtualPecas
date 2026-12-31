@@ -164,7 +164,7 @@ Ver `ESPEC_WIN_APP.md` (especificação v1.0). Resumo:
 
 > Recuperação de desastres: ver `RECUPERACAO_DESASTRES_IMPRESSAO_WINDOWS.md`. Regra de pagamento/estoque WA4: ver `REGRA_WA4_PAGO_ESTOQUE.md`.
 
-## 7.1 Agente Windows nativo (implementado em 31/12/2026 — v20261231.10)
+## 7.1 Agente Windows nativo (implementado em 31/12/2026 — v20261231.11)
 
 - **Instalação:** botão **Baixar agente Windows** no painel gera ZIP (`INSTALAR.cmd`) com `agente.ps1`, `config.json` e inicialização automática (`AtualPecasAgente.vbs` na pasta Iniciar). Uma instalação por PC; futuras correções são aplicadas por **auto-atualização** (servidor envia script novo em `/native/windows`; agente troca e reinicia sozinho).
 - **Configuração no painel:** aba **Agente de impressão → Computador coletor** lista todos os computadores/agentes online e reconhece:

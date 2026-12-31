@@ -49,3 +49,11 @@
 - Cópias repetidas da mesma mensagem: a checagem de lista repetida ignora mensagens de treino (`TESTE WA4`) e duplicatas já marcadas (`Duplicata processada nesta execução`). No teste, ids 127/129/130 foram marcados como duplicata e apenas a id 131 virou pedido.
 - Pedido real de teste processado: **pedido 193** (cliente Eduardo Teodoro, 3 itens, total R$ 125,00), `metadata.admin_test=true`, `paid_print_stock_applied=true`, baixa de estoque registrada (2 produtos com saldo e 1 produto sem saldo contado ficou -1, estornável pelo cancelamento) e cupom impresso em 2 vias (`native_state=spooled`, `native_print_spooled`).
 - No painel (Ctrl+F5 → Agente de impressão → Pedidos e cupons), o pedido 193 mostra **Cancelar teste (estornar estoque)**; ao cancelar, o estoque volta (produtos com saldo restaurados e o de saldo -1 volta a 0), pedido/itens ficam `cancelado`, `stock_reversed=true`, snapshot `cancelled`.
+
+
+## Repetição de testes, parser e velocidade (v20261231.11 — 31/12/2026)
+- Para o **admin 666**, a proteção de “lista repetida” é ignorada (`_guard_list allow_repeat=True`): cada nova mensagem (novo `message_id`) do mesmo pedido gera um novo pedido/estoque, cancelável individualmente. Para vendedoras normais a proteção de duplicidade continua ativa.
+- Parser aceita cabeçalhos variantes com `... do CLIENTE recebido e organizado:` e linha `Pedido` isolada antes do cabeçalho; a conferência de catálogo aceita `availability_label` maiúsculo/minúsculo (`DISPONÍVEL`/`Disponível`) e `NULL`.
+- Mensagens reais processadas no teste: **pedido 193** (id 131) e **pedido 194** (id 134, reenvio idêntico permitido para admin), ambos `admin_test=true`, `paid_print_stock_applied=true`, cupom em 2 vias `spooled`; ids 127/129/130 marcadas como duplicata; id 124 ficou como treino antigo.
+- **Velocidade:** `orders_only_loop` do painel passou a dormir 0,5 s quando conectado; agente Windows v20261231.11 faz polling rápido de `/native/next` (~0,4 s) enquanto é o coletor ativo (inventário a cada ~1,5–2 s) e reduz a espera pós-escrita serial para 0,5 s. Resultado esperado: detecção da mensagem + impressão em poucos segundos, sem intervenção.
+- Estoque após 193 e 194 (não cancelados): Tela Motorola Moto E13 15→13, Tela Samsung A21s 13→11, Cabo USB tipo C 3M 0→-2; cada cancelamento devolve as quantidades do respectivo pedido (15/13/0 ao cancelar ambos).

@@ -11,7 +11,7 @@ if ($ResultFile) { try { [IO.File]::WriteAllText($ResultFile, 'INICIADO') } catc
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$script:AgentVersion = '20261231.10'
+$script:AgentVersion = '20261231.11'
 $script:ScriptPath = $PSCommandPath
 if (-not $script:ScriptPath) { $script:ScriptPath = $MyInvocation.MyCommand.Path }
 if (-not $script:ScriptPath) { $script:ScriptPath = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Definition) 'agente.ps1' }
@@ -216,7 +216,7 @@ function SendSerialBytes([string]$portName, [byte[]]$bytes) {
       Start-Sleep -Milliseconds 250
       $serial.Write($bytes, 0, $bytes.Length)
       $serial.BaseStream.Flush()
-      Start-Sleep -Milliseconds 1200
+      Start-Sleep -Milliseconds 500
       return
     } catch {
       $lastError = $_.Exception.Message
@@ -703,9 +703,10 @@ $station = ([string](Get-Content -LiteralPath $stationFile -Raw)).Trim()
 $label = ''
 if ($config.label) { $label = [string]$config.label }
 if (-not $label) { $label = [string]$env:COMPUTERNAME }
-$pollSeconds = 4
+$pollSeconds = 2
 if ($config.poll_seconds) { $pollSeconds = [int]$config.poll_seconds }
-if ($pollSeconds -lt 2) { $pollSeconds = 2 }
+if ($pollSeconds -lt 1) { $pollSeconds = 1 }
+if ($pollSeconds -gt 2) { $pollSeconds = 2 }
 
 $createdNew = $false
 $mutex = New-Object System.Threading.Mutex($true, 'Local\AtualPecasAgenteImpressao', [ref]$createdNew)
@@ -716,6 +717,7 @@ if (-not $createdNew) {
 
 LogLine ('Agente iniciado versao=' + $script:AgentVersion + ' station=' + $station + ' label=' + $label)
 while ($true) {
+  $selectedHere = $false
   try {
     $printers = @(GetDetectedPrinters)
     if (($script:LoopCount % 15) -eq 0) {
@@ -735,39 +737,50 @@ while ($true) {
     $selection = $null
     if ($response) { $selection = $response.selection }
     if ($selection -and ([string]$selection.station -eq $station) -and ([string]$selection.mode -ne 'paused')) {
-      $job = $null
-      try {
-        $q = '?station=' + [uri]::EscapeDataString($station) + '&revision=' + [uri]::EscapeDataString([string]$selection.revision)
-        $job = ApiCall 'POST' ('/api/print-agent/native/next' + $q) $null
-      } catch {
-        $msg = [string]$_.Exception.Message
-        if ($msg -notmatch '^HTTP 409:') { SetDiagnostic ('Falha ao consultar fila: ' + $msg) }
-      }
-      if ($job -and $job.queue_id) {
-        $queueId = [int]$job.queue_id
-        $orderNumber = ''
-        try { if ($job.order) { $orderNumber = [string]$job.order.order_number } } catch { }
-        LogLine ('Cupom recebido queue_id=' + $queueId + ' pedido=' + $orderNumber)
+      $selectedHere = $true
+      $q = '?station=' + [uri]::EscapeDataString($station) + '&revision=' + [uri]::EscapeDataString([string]$selection.revision)
+      $fastUntil = (Get-Date).AddMilliseconds(1500)
+      while ($true) {
+        $job = $null
+        $stopFast = $false
         try {
-          $bytes = BuildCouponBytes $job
-          $candidates = @(GetPrintCandidates $selection $printers)
-          $target = Invoke-PrintIsolated ([byte[]]$bytes) $candidates
-          $result = ApiCall 'POST' '/api/print-agent/native/result' @{ job_id = $queueId; accepted = $true }
-          SetDiagnostic ('OK: cupom ' + $orderNumber + ' impresso em ' + [string]$target.kind + ' ' + [string]$target.name + ' ' + [string]$target.port)
+          $job = ApiCall 'POST' ('/api/print-agent/native/next' + $q) $null
         } catch {
-          $err = [string]$_.Exception.Message
-          SetDiagnostic ('ERRO impressao queue_id=' + $queueId + ': ' + $err)
-          try { $script:LastEnvironment = GetEnvironmentReport } catch { }
-          try {
-            ApiCall 'POST' '/api/print-agent/native/result' @{ job_id = $queueId; accepted = $false } | Out-Null
-          } catch {
-            LogLine ('ERRO ao confirmar falha queue_id=' + $queueId + ': ' + $_.Exception.Message)
-          }
+          $msg = [string]$_.Exception.Message
+          if ($msg -notmatch '^HTTP 409:') { SetDiagnostic ('Falha ao consultar fila: ' + $msg) }
+          $stopFast = $true
         }
+        if ($job -and $job.queue_id) {
+          $queueId = [int]$job.queue_id
+          $orderNumber = ''
+          try { if ($job.order) { $orderNumber = [string]$job.order.order_number } } catch { }
+          LogLine ('Cupom recebido queue_id=' + $queueId + ' pedido=' + $orderNumber)
+          try {
+            $bytes = BuildCouponBytes $job
+            $candidates = @(GetPrintCandidates $selection $printers)
+            $target = Invoke-PrintIsolated ([byte[]]$bytes) $candidates
+            $result = ApiCall 'POST' '/api/print-agent/native/result' @{ job_id = $queueId; accepted = $true }
+            SetDiagnostic ('OK: cupom ' + $orderNumber + ' impresso em ' + [string]$target.kind + ' ' + [string]$target.name + ' ' + [string]$target.port)
+          } catch {
+            $err = [string]$_.Exception.Message
+            SetDiagnostic ('ERRO impressao queue_id=' + $queueId + ': ' + $err)
+            try { $script:LastEnvironment = GetEnvironmentReport } catch { }
+            try {
+              ApiCall 'POST' '/api/print-agent/native/result' @{ job_id = $queueId; accepted = $false } | Out-Null
+            } catch {
+              LogLine ('ERRO ao confirmar falha queue_id=' + $queueId + ': ' + $_.Exception.Message)
+            }
+          }
+          $fastUntil = (Get-Date).AddMilliseconds(1500)
+          continue
+        }
+        if ($stopFast) { break }
+        if ((Get-Date) -ge $fastUntil) { break }
+        Start-Sleep -Milliseconds 400
       }
     }
   } catch {
     LogLine ('Ciclo com erro: ' + $_.Exception.Message)
   }
-  Start-Sleep -Seconds $pollSeconds
+  if ($selectedHere) { Start-Sleep -Milliseconds 120 } else { Start-Sleep -Seconds $pollSeconds }
 }

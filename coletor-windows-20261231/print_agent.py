@@ -30,7 +30,7 @@ from . import windows_collector as win
 router = APIRouter(prefix="/api/print-agent")
 logger = logging.getLogger(__name__)
 SESSION = "atual-04"
-AGENT_VERSION = "20261231.10"
+AGENT_VERSION = "20261231.11"
 RECEIVER_HOST = "waha"
 SETTING = "print_agent_settings"
 RECEIVER_SETTING = "print_agent_receiver"
@@ -549,7 +549,7 @@ async def orders_only_loop():
                 logger.warning("Coleta de pedidos WA4 incompleta")
         except Exception as exc:
             logger.error("Erro na coleta de pedidos WA4: %s", type(exc).__name__)
-        await asyncio.sleep(2 if result.get("connected") else 30)
+        await asyncio.sleep(0.5 if result.get("connected") else 15)
 
 
 async def receive_only_loop():
@@ -755,7 +755,7 @@ def _list_products(cur, lines):
     return result
 
 
-def _guard_list(cur, entry, customer, items, lines):
+def _guard_list(cur, entry, customer, items, lines, allow_repeat=False):
     totals = {}
     for item, (quantity, _, price) in zip(items, lines, strict=True):
         key = str(item.product_id), int(price * 100)
@@ -763,12 +763,12 @@ def _guard_list(cur, entry, customer, items, lines):
     shape = sorted((sku, cents, qty) for (sku,cents),qty in totals.items())
     signature = _token_hash(json.dumps([str(customer), shape]))
     cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (signature,))
-    if cur.execute("""SELECT 1 FROM customer_orders WHERE customer_id=%s
+    if not allow_repeat and cur.execute("""SELECT 1 FROM customer_orders WHERE customer_id=%s
         AND metadata->>'wa4_list_v1'=%s LIMIT 1""", (customer,signature)).fetchone():
         raise HTTPException(409, _REPEAT_LIST)
     # Include retained pre-upgrade messages, even unresolved ones.
     raw = ' '.join(entry['message_text'].split()).casefold()
-    if cur.execute("""SELECT 1 FROM print_agent_queue WHERE id<>%s AND sender=%s
+    if not allow_repeat and cur.execute("""SELECT 1 FROM print_agent_queue WHERE id<>%s AND sender=%s
         AND wa4_review IS DISTINCT FROM %s AND wa4_review IS DISTINCT FROM %s
         AND lower(trim(regexp_replace(message_text,'[[:space:]]+',' ','g')))=%s LIMIT 1""",
         (entry['id'],entry['sender'],_TEST_REVIEW,_DUPLICATE_REVIEW,raw)).fetchone():
@@ -850,7 +850,8 @@ def _register_text_order(cur, queue_id, selected_origin, operator, automatic=Fal
         else:
             items.append(CustomerOrderItemIn(product_name=description, quantity=quantity, unit_price=price))
     if not order_number:
-        signature = _guard_list(cur, entry, customers[0]["id"], items, lines)
+        signature = _guard_list(cur, entry, customers[0]["id"], items, lines,
+                                allow_repeat=_is_admin_test_sender(entry["sender"]))
         product_ids = sorted({str(item.product_id) for item in items if item.product_id})
         current_prices = {
             row["id"]: row["price"] for row in cur.execute("""SELECT id,price,name,sku,product_code FROM products
