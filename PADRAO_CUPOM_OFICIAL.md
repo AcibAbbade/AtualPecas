@@ -37,7 +37,7 @@ Sem esse comando os comandos de tamanho de fonte (`GS !`) não funcionam.
 | Elemento | Fonte / comando | Detalhe |
 |---|---|---|
 | **Título ATUAL PECAS** | Font A clássica + **negrito** + **2x2** + centralizado | `ESC M 0`, `ESC E 1`, `GS ! 0x11`, `ESC a 1`, texto `ATUAL PECAS`, depois `GS ! 0x00`, `ESC E 0`, `ESC a 0` |
-| **Corpo do cupom** | **Font A normal (fonte comercial clássica)** | `ESC M 0`, `DC2` (`0x12`) cancela condensado |
+| **Corpo do cupom** | **Font A normal (fonte comercial clássica) + CP860** | `ESC t 04` seleciona **CP860 (Portuguese)**, `ESC M 0`, `DC2` (`0x12`) cancela condensado; texto codificado em **CP860** (sem isso a impressora fica em CP850 e `ã`/`ç` saem trocados) |
 | Largura do corpo | **40 colunas + 2 espaços de margem esquerda = 42 posições** | 42 colunas cabem com folga em 80 mm na Font A normal |
 | Centralização | Feita por espaços no texto (não usa alinhamento global) | Largura W=40; margem esquerda fixa de 2 espaços |
 | Valores | Alinhados à direita na coluna 40 (do conteúdo) | item e valor **sempre na mesma linha** |
@@ -52,6 +52,7 @@ Sem esse comando os comandos de tamanho de fonte (`GS !`) não funcionam.
 > - Corte correto no modo atual (ESC/POS ativo): **`GS V 1` (parcial) / `GS V 0` (total)**.
 > - Tamanho de fonte correto: **`GS ! n`** com `n=0x11` (2x2) apenas com o modo ESC/POS ativado via `GS F9 20 31`.
 > - Fonte condensada (Font B / `ESC M 1` ou `SI 0x0F`) foi testada mas o padrão aprovado é **Font A normal** com 40+2 colunas.
+- **Acentuação:** a impressora inicia em CP850; o cupom precisa enviar `ESC t 04` (CP860) antes do corpo de cada via e codificar o texto em CP860. Sem isso, palavras como `Balcão` saem com caracteres trocados.
 
 ## 4. Estrutura oficial do cupom (linha a linha)
 
@@ -156,7 +157,7 @@ PANEL_USER=SILVANA PANEL_PASS=SILVANA \
 ### Comandos ESC/POS exatos do layout (referência rápida)
 ```
 Início:            GS F9 20 31  +  ESC @
-Corpo:             ESC M 0  +  DC2 (0x12)  + texto com \n (cp860)
+Corpo:             ESC t 04 (CP860)  +  ESC M 0  +  DC2 (0x12)  + texto com \n (cp860)
 Título:            ESC a 1 + ESC M 0 + ESC E 1 + GS ! 0x11 + "ATUAL PECAS\n"
                    + GS ! 0x00 + ESC E 0 + ESC a 0
 Corte parcial:     GS V 1 (1D 56 01)

@@ -1,4 +1,4 @@
-# Coletor Windows — Deploy, operação e rollback (v20261231.5)
+# Coletor Windows — Deploy, operação e rollback (v20261231.6)
 
 ## Arquitetura
 - Agente PowerShell instalado em cada PC Windows candidato em `%LOCALAPPDATA%\AtualPecas\Agente` (agente.ps1, config.json, station.txt).
@@ -67,3 +67,7 @@ Cópias versionadas neste diretório: `print_agent.py`, `windows_collector.py`, 
 ## Diagnóstico exibido no painel
 - `diagnostics`: último resultado de impressão/erro (`OK: cupom ... impresso em ...` ou `ERRO impressao...`).
 - `environment`: relatório coletado pelo agente (portas COM, PnP, driver, fila Windows, jobs, eventos).
+
+
+## Acentuação (v20261231.6)
+- Cada via envia `ESC t 04` (seleciona CP860 — Portuguese) antes do corpo e codifica o texto em CP860. A impressora inicia em CP850; sem o comando, `Balcão`/`ã`/`ç` saem trocados.

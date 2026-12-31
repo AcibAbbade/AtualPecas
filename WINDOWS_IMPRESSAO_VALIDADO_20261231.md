@@ -38,3 +38,9 @@
 - Após cada teste o banco foi restaurado (metadata do pedido 183, fila id=3 sem snapshot/issued, eventos > 175 e audit events nativos removidos); a configuração do coletor foi mantida (seleção atual: `manual` em `Bematech MP-4200 TH (COM3)`).
 - Observação operacional: após o Windows instalar o driver Bematech, foi necessário um ciclo de desligar/ligar a impressora + reconectar USB uma vez; depois disso tanto COM3 quanto a fila padrão funcionaram. O agente isola a impressão em processo filho (timeout 20 s), registra diagnóstico no painel e faz fallback COM ↔ fila do Windows.
 - Token nativo habilitado em `/run/secrets/native-printer-token` (cópia no host em `/home/master/projetos/AtualPecas/stack/secrets/native-printer-token`); se o container do painel for recriado, recriar o arquivo conforme `coletor-windows-20261231/DEPLOY_ROLLBACK.md`.
+
+
+## Correção de acentuação (v20261231.6)
+- Sintoma: letras como `ã` em `Balcão` saíam estranhas porque a impressora permanecia em **CP850** enquanto o cupom era codificado em **CP860**.
+- Correção: comando **`ESC t 04`** (seleciona CP860) incluído no início do corpo de cada via (antes de `ESC M 0` + `DC2`), mantendo o texto em CP860.
+- Publicado como agente **v20261231.6**; auto-atualização aplicada no notebook sem ação manual; cupom do pedido 183 (`Consumidor Balcão WA4`) impresso em 2 vias pela COM3 para conferência.

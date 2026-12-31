@@ -11,7 +11,7 @@ if ($ResultFile) { try { [IO.File]::WriteAllText($ResultFile, 'INICIADO') } catc
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$script:AgentVersion = '20261231.5'
+$script:AgentVersion = '20261231.6'
 $script:ScriptPath = $PSCommandPath
 if (-not $script:ScriptPath) { $script:ScriptPath = $MyInvocation.MyCommand.Path }
 if (-not $script:ScriptPath) { $script:ScriptPath = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Definition) 'agente.ps1' }
@@ -149,7 +149,7 @@ function GetViaText($payload, [string]$label) {
 
 function EncodeSegment([string]$text) {
   $ms = New-Object System.IO.MemoryStream
-  $prefix = [byte[]](0x1B,0x4D,0x00,0x12)
+  $prefix = [byte[]](0x1B,0x74,0x04,0x1B,0x4D,0x00,0x12)
   $ms.Write($prefix, 0, $prefix.Length)
   $parts = $text -split "`n"
   foreach ($line in $parts) {
