@@ -4,6 +4,8 @@
 **Versão de referência:** agente Windows **v20261231.10**, painel `atual-pecas-basic`  
 **Objetivo:** permitir reconstruir e recuperar todo o subsistema de impressão (painel, agente Windows, token, impressora, cupom, banco e configuração) após qualquer desastre, com o mínimo de cliques e sem conhecimento técnico na loja.
 
+> Reformulação da tela do agente: ver `UI_AGENTE_IMPRESSAO_REFORMULADA.md`.
+>
 > Regra de negócio WA4 (mensagem de vendedora = pago + baixa de estoque): ver `REGRA_WA4_PAGO_ESTOQUE.md`.
 >
 > Este é o runbook mestre de recuperação. Documentos complementares: `PADRAO_CUPOM_OFICIAL.md` (layout/comandos do cupom), `coletor-windows-20261231/LICOES_E_PREVENCAO.md` (causas raízes e checklist), `coletor-windows-20261231/DEPLOY_ROLLBACK.md` (deploy/rollback), `DOCUMENTACAO_IMPRESSAO_COMPLETA.md` (visão geral), `INFRA_COLETOR_IMPRESSAO.md`.

@@ -1478,7 +1478,7 @@ def pending_summary(request: Request):
 
 
 @router.get("/queue")
-def queue(wa4: bool = False, before: int | None = None, pending: bool = False, training: bool = False):
+def queue(wa4: bool = False, before: int | None = None, pending: bool = False, training: bool = False, linked: bool = False):
     with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
         if training:
             entries = cur.execute("""SELECT q.id, q.message_text, q.message_occurred_at,
@@ -1511,9 +1511,11 @@ def queue(wa4: bool = False, before: int | None = None, pending: bool = False, t
            LEFT JOIN customer_order_checkouts checkout ON checkout.order_id=o.id
            WHERE q.wa4_review IS DISTINCT FROM %s AND q.wa4_review IS DISTINCT FROM %s
              AND (NOT %s OR q.message_id IS NOT NULL)
-             AND (NOT %s OR (q.order_id IS NULL AND q.review_reason IS NOT NULL AND q.message_id IS NOT NULL)) AND (%s::bigint IS NULL OR q.id < %s)
+             AND (NOT %s OR (q.order_id IS NULL AND q.review_reason IS NOT NULL AND q.message_id IS NOT NULL))
+             AND (NOT %s OR q.order_id IS NOT NULL)
+             AND (%s::bigint IS NULL OR q.id < %s)
            ORDER BY CASE WHEN %s THEN false ELSE q.issued_at IS NOT NULL END, q.id DESC
-           LIMIT 60""", (_TEST_REVIEW, _DUPLICATE_REVIEW, wa4, pending, before if wa4 else None, before if wa4 else None, wa4)).fetchall()
+           LIMIT 60""", (_TEST_REVIEW, _DUPLICATE_REVIEW, wa4, pending, linked, before if wa4 else None, before if wa4 else None, wa4)).fetchall()
         for row in rows:
             # A chave binária de deduplicação é interna e não pertence ao JSON da fila.
             row.pop("wa4_key_hash", None)

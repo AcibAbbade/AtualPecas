@@ -34,6 +34,7 @@ async function configureWindowsPrinter(dialog) {
   const listBox=find('collector-list'), statusEl=find('collector-status');
   const feedback=find('collector-feedback'), pauseBtn=find('collector-pause'), sender=find('training-sender');
   let data=null;
+  const ADMIN_TEST_SENDER='5512988974666';
   const virtual=p=>/pdf|xps|onenote|fax|portprompt|file:|nul:/i.test(p.name+' '+p.port);
   const safe=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
   const kindLabel=p=>p.kind==='serial'?'USB / Serial':'Windows';
@@ -42,20 +43,21 @@ async function configureWindowsPrinter(dialog) {
     const selection=data.selection||{};
     const active=Boolean(selection.mode&&selection.mode!=='paused');
     const stations=Array.isArray(data.stations)?data.stations:[];
+    const selectedStation=selection.station?stations.find(s=>String(s.station)===String(selection.station)):null;
     if(selection.station){
-      const station=stations.find(s=>String(s.station)===String(selection.station));
-      const stationName=station?.label||selection.station;
+      const stationName=selectedStation?.label||selection.station;
+      const online=selectedStation?Boolean(selectedStation.online):false;
       statusEl.textContent=active
-        ?`Coletor em uso: ${stationName} · ${selection.name||'impressora'} · ${selection.port||''}${selection.mode==='default'?' (padrão do Windows)':''} · ${selection.width||42} colunas.`
-        :'Impressão pausada. Nenhum computador está retirando cupons.';
+        ?`Coletor ativo: ${stationName} (${online?'online':'sem comunicação'}) · ${selection.name||'impressora'} · ${selection.port||''}${selection.mode==='default'?' · padrão do Windows':''} · ${selection.width||42} colunas`
+        :'Impressão pausada — nenhum computador está retirando cupons. Escolha uma impressora abaixo para retomar.';
     } else {
       statusEl.textContent=stations.length
-        ?`${stations.filter(s=>s.online).length} computador(es) online. Escolha uma impressora e clique no botão.`
-        :'Nenhum computador com o agente conectado. Baixe e instale o agente no computador da impressora.';
+        ?`${stations.filter(s=>s.online).length} computador(es) online. Escolha uma impressora abaixo para ativar o coletor.`
+        :'Nenhum computador com o agente conectado. Baixe o agente no computador que tem a impressora USB.';
     }
     pauseBtn.disabled=!selection.station||selection.mode==='paused';
     if(!stations.length){
-      listBox.innerHTML='<p class="pa-note">Nenhum computador conectado. Use o botão "Baixar agente Windows", extraia o ZIP e execute INSTALAR.cmd no computador que tem a impressora USB.</p>';
+      listBox.innerHTML='<p class="pa-note">Nenhum computador conectado. Use <b>Baixar agente Windows</b>, extraia o ZIP e execute <b>INSTALAR.cmd</b> no computador da impressora.</p>';
       return;
     }
     listBox.innerHTML=stations.map(station=>{
@@ -63,19 +65,21 @@ async function configureWindowsPrinter(dialog) {
       const defaultPrinter=printers.find(p=>p.kind==='spooler'&&p.default);
       const stationName=safe(station.label||String(station.station).slice(0,8));
       const online=Boolean(station.online);
+      const stationSelected=Boolean(selection.station&&String(selection.station)===String(station.station));
+      const badges=`<span class="collector-pill ${online?'online':'offline'}">${online?'online':'sem comunicação'}</span>${stationSelected?`<span class="collector-pill active">${active?'coletor ativo':'coletor pausado'}</span>`:''}`;
       const rows=printers.length?printers.map((p,index)=>{
-        const isCurrent=active&&String(selection.station)===String(station.station)&&selection.name===p.name&&selection.port===p.port;
+        const isCurrent=active&&stationSelected&&selection.name===p.name&&selection.port===p.port;
         const isDefault=p.kind==='spooler'&&p.default;
         const disabled=!online||p.offline||isCurrent;
-        const text=isCurrent?'Em uso':isDefault?'Usar padrão do Windows':'Usar como coletor';
-        return `<div class="collector-printer"><div><b>${safe(p.name)}</b> · ${safe(p.port)} <small class="pa-note">(${kindLabel(p)}${isDefault?' · Padrão do Windows':''}${p.offline?' · offline':''})</small></div><button type="button" data-use-printer="${index}" data-station="${safe(station.station)}" ${disabled?'disabled':''}>${text}</button></div>`;
+        const text=isCurrent?'Em uso':isDefault?'Usar padrão do Windows':'Usar esta impressora';
+        return `<div class="collector-printer${isCurrent?' active':''}"><div><b>${safe(p.name)}</b> · ${safe(p.port)} <small class="pa-note">(${kindLabel(p)}${isDefault?' · Padrão do Windows':''}${p.offline?' · offline':''})</small></div><button type="button" data-use-printer="${index}" data-station="${safe(station.station)}" ${disabled?'disabled':''}>${text}</button></div>`;
       }).join(''):'<p class="pa-note">Nenhuma impressora física detectada neste computador.</p>';
       const diag=station.diagnostics?`<p class="pa-note">Último status: ${safe(station.diagnostics)}</p>`:'';
-      return `<article class="collector-card"><b>${stationName}</b> <span class="collector-pill ${online?'online':'offline'}">${online?'online':'sem comunicação'}</span><p class="pa-note">Padrão do Windows: ${defaultPrinter?safe(defaultPrinter.name+' · '+defaultPrinter.port):'não detectado'}</p>${diag}${rows}</article>`;
+      return `<article class="collector-card${stationSelected?' active':''}"><b>${stationName}</b>${badges}<p class="pa-note">Padrão do Windows: ${defaultPrinter?safe(defaultPrinter.name+' · '+defaultPrinter.port):'não detectado'}</p>${diag}${rows}</article>`;
     }).join('');
     listBox.querySelectorAll('[data-use-printer]').forEach(button=>{
       button.onclick=async()=>{
-        const station=stations.find(s=>String(s.station)===button.dataset.station);
+        const station=stations.find(s=>String(s.station)===String(button.dataset.station));
         const printers=(station?.printers||[]).filter(p=>!virtual(p));
         const p=printers[Number(button.dataset.usePrinter)];
         if(!station||!p)return;
@@ -98,7 +102,7 @@ async function configureWindowsPrinter(dialog) {
       data=await printAgentApi('printer/windows');
       find('training-label').textContent='Linhas de teste · '+(data.tests.map(n=>'final '+n.slice(-4)).join(', ')||'Nenhuma');
       sender.replaceChildren(new Option('Escolha uma linha autorizada',''));
-      for(const n of data.senders.filter(n=>!data.tests.includes(n))){
+      for(const n of data.senders.filter(n=>!data.tests.includes(n)&&n!==ADMIN_TEST_SENDER)){
         const repeated=data.senders.some(m=>m!==n&&m.slice(-4)===n.slice(-4));
         sender.add(new Option(repeated?n:'Final '+n.slice(-4),n));
       }
@@ -159,12 +163,18 @@ async function openPrintAgent({queueOnly = false, pending = false, initialPane =
     dialog.print-agent .pa-content{display:grid;gap:8px}
     dialog.print-agent [data-queue] article,dialog.print-agent [data-matches] article{margin:6px 0;padding:9px;border:1px solid #b7bfc3;border-radius:4px;background:#fff;box-shadow:inset 0 1px 0 #fff,0 2px 3px #0002}
     dialog.print-agent .pa-note{font-size:12px;color:#46545b}
+    dialog.print-agent .pa-filters{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+    dialog.print-agent .pa-filters button{min-height:32px;padding:4px 10px}
+    dialog.print-agent .pa-filters button[aria-pressed="true"]{background:linear-gradient(#47728c,#31556c);border-color:#28495c;color:#fff;box-shadow:none}
+    dialog.print-agent .collector-card.active{border-color:#31556c;box-shadow:0 0 0 2px #31556c22}
+    dialog.print-agent .collector-printer.active{background:#eef6ee;border-color:#6aa57a}
+    dialog.print-agent .collector-pill.active{background:#31556c;color:#fff}
     @media(max-width:650px){dialog.print-agent{width:calc(100vw - 10px);max-height:calc(100dvh - 10px);padding:7px}dialog.print-agent .pa-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}dialog.print-agent .pa-pane{padding:8px}}
   </style>
   <header class="pa-header"><h2>${queueOnly?'Fila de pedidos · WhatsApp 4':'Agente de impressão'}</h2><button type="button" aria-label="Fechar" data-close>×</button></header>
   <nav class="pa-tabs" role="tablist" aria-label="Funções do agente">
     <button type="button" role="tab" data-pane-target="printer" aria-selected="true">Computador coletor</button>
-    <button type="button" role="tab" data-pane-target="queue" aria-selected="false">Pedidos e cupons</button>
+    <button type="button" role="tab" data-pane-target="queue" aria-selected="false">Fila e cupons</button>
     <button type="button" role="tab" data-pane-target="storage" aria-selected="false">Armazenamento</button>
   </nav>
   <div class="pa-content">
@@ -174,38 +184,46 @@ async function openPrintAgent({queueOnly = false, pending = false, initialPane =
           .print-agent [data-win-config] h3{margin:0 0 6px;color:#213c50}
           .print-agent [data-win-config] p{margin:6px 0;line-height:1.4;overflow-wrap:anywhere}
           .print-agent [data-win-config] button:disabled{opacity:.55;cursor:default}
-          .print-agent [data-win-config] details{margin-top:10px;padding:8px;background:#f1f5f8}
+          .print-agent [data-win-config] details{margin-top:10px;padding:8px;background:#f1f5f8;border-radius:4px}
           .print-agent [data-win-config] summary{cursor:pointer;font-weight:600}
           .print-agent [data-win-config] .collector-card{margin:8px 0;padding:10px;border:1px solid #b7c4cf;border-radius:5px;background:#f8fafb}
+          .print-agent [data-win-config] .collector-card.active{background:#f3f8fb}
           .print-agent [data-win-config] .collector-printer{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:6px 0;padding:7px;border:1px solid #d4dce1;border-radius:4px;background:#fff}
-          .print-agent [data-win-config] .collector-pill{display:inline-block;padding:2px 7px;border-radius:9px;font-size:11px;font-weight:700}
+          .print-agent [data-win-config] .collector-pill{display:inline-block;padding:2px 7px;border-radius:9px;font-size:11px;font-weight:700;margin-left:4px}
           .print-agent [data-win-config] .collector-pill.online{background:#d8f3df;color:#1d5f31}
           .print-agent [data-win-config] .collector-pill.offline{background:#f5dddd;color:#7a2525}
+          .print-agent [data-win-config] .collector-pill.active{background:#31556c;color:#fff}
         </style>
         <h3>Computador coletor</h3>
-        <p data-collector-status role="status">Consultando computadores…</p>
-        <p class="pa-note">O agente instalado em cada computador aparece aqui. Escolha a impressora e clique no botão: somente o computador escolhido imprime. A lista reconhece tanto a Bematech USB/Serial quanto as impressoras instaladas no Windows, incluindo a padrão do Windows.</p>
+        <p data-collector-status class="pa-status" role="status">Consultando computadores…</p>
+        <p class="pa-note">Escolha o computador e a impressora que vão imprimir automaticamente os cupons. Só o coletor ativo imprime; os demais ficam em espera e podem assumir com um clique.</p>
         <div class="pa-actions"><button type="button" data-collector-download>Baixar agente Windows</button><button type="button" data-collector-reload>Atualizar computadores</button><button type="button" data-collector-pause>Pausar impressão</button></div>
         <p role="status" data-collector-feedback></p>
         <div data-collector-list></div>
-        <details><summary>Remetentes de teste</summary>
+        <details><summary>Como adicionar outro computador</summary>
+          <ol>
+            <li>Conecte a impressora USB e ligue o computador.</li>
+            <li>Clique em <b>Baixar agente Windows</b>, extraia o ZIP e execute <b>INSTALAR.cmd</b> (uma vez).</li>
+            <li>Clique em <b>Atualizar computadores</b>; o computador aparecerá na lista com as impressoras detectadas.</li>
+            <li>Clique em <b>Usar esta impressora</b> (ou <b>Usar padrão do Windows</b>). O coletor anterior para automaticamente.</li>
+          </ol>
+        </details>
+        <details><summary>Testes de impressão (WhatsApp)</summary>
           <p data-training-label></p>
-          <p>Novos pedidos válidos dessas linhas geram duas vias de TESTE, sem venda, baixa ou cobrança. Pedidos anteriores ficam como estão.</p>
+          <p>Mensagens válidas das linhas de teste geram cupom TESTE sem venda/estoque. O número admin <b>666</b> segue o fluxo real (pedido pago, estoque e cupom) e pode ser cancelado com estorno de estoque na aba Fila e cupons.</p>
           <select aria-label="Remetente autorizado" data-training-sender></select>
-          <button type="button" data-training-save>Usar somente para testes</button>
+          <button type="button" data-training-save>Reservar linha para testes</button>
           <p data-training-feedback role="status"></p>
         </details>
       </section>
-      <div data-legacy-print hidden>
-        <h3>Impressão manual pelo navegador</h3>
-        <p class="pa-status" data-printer-status role="status">Consultando posse da impressora…</p>
-        <div class="pa-grid"><label>Nome deste computador<input class="input" data-device-label maxlength="80" placeholder="Ex.: Caixa principal"></label></div>
-        <div class="pa-actions"><button type="button" data-designate>Fixar como coletor</button><button type="button" data-reassign hidden>Transferir coletor para este computador</button><button type="button" data-claim>Ativar impressão</button><button type="button" data-release>Liberar posse</button></div>
-        <p class="pa-note">Somente o computador coletor designado pode emitir cupons pelo painel.</p>
-      </div>
     </section>
-    <section class="pa-pane" role="tabpanel" data-pane="queue" hidden><h3>Mensagens autorizadas, pedidos e cupons</h3>
-      <p class="pa-note">Mensagens em conferência ainda não estão vinculadas a um pedido. Confira o motivo antes de agir. Testes ficam em Pedidos, sem efeito comercial.</p>
+    <section class="pa-pane" role="tabpanel" data-pane="queue" hidden><h3>Fila e cupons</h3>
+      <p class="pa-note" data-queue-note>Pedidos com cupom e status da impressão automática pelo coletor.</p>
+      <div class="pa-filters" role="group" aria-label="Filtrar fila">
+        <button type="button" data-queue-filter="orders" aria-pressed="false">Pedidos e cupons</button>
+        <button type="button" data-queue-filter="pending" aria-pressed="false">Em conferência</button>
+        <button type="button" data-queue-filter="all" aria-pressed="false">Tudo</button>
+      </div>
       <form class="pa-actions" data-search><label>Pedido, cliente ou celular <input name="search" required maxlength="120"></label><button type="submit">Buscar pedido</button></form>
       <form class="pa-actions" data-search-customer hidden><label>Nome ou celular do cliente <input name="search" required minlength="3" maxlength="120"></label><button type="submit">Buscar cliente</button><button type="button" data-cancel-customer>Cancelar</button></form>
       <div data-customer-results></div>
@@ -225,32 +243,12 @@ async function openPrintAgent({queueOnly = false, pending = false, initialPane =
   if(queueOnly){
     dialog.querySelector('.pa-tabs').hidden=true;
     dialog.querySelectorAll('[data-pane]').forEach(pane=>pane.hidden=pane.dataset.pane!=='queue');
-    dialog.querySelector('[data-pane="queue"] h3').textContent='Pedidos recebidos pelo WhatsApp 4';
+    dialog.querySelector('[data-pane="queue"] h3').textContent='Fila do WhatsApp 4';
   }
   document.body.append(dialog);
   dialog.showModal();
   const status = dialog.querySelector('[data-status]');
   const inform = message => { status.textContent = message; };
-  async function issueTicket(issue,button){
-    if(!ownsPrinter)throw Error('Ative a impressão no computador coletor.');
-    const popup=window.open('', '_blank', 'popup,width=420,height=720');
-    if(!popup)throw Error('Envio não iniciado. Permita janelas de impressão.');
-    button.disabled=true;
-    try{
-      const data=await printAgentApi('queue/'+issue+'/issue','POST',{});
-      popup.addEventListener('afterprint',async()=>{
-        try{
-          await printAgentApi('queue/'+issue+'/printed','POST',{});
-          inform('Janela fechada. Confira o papel antes de repetir.');
-          await listQueue();if(!queueOnly)await loadStorage();
-        }catch(error){inform(error.message)}
-      },{once:true});
-      popup.document.write(printAgentReceipt(data));popup.document.close();
-      void listQueue().catch(error=>inform(error.message));
-      return 'Impressão solicitada. Confira a saída das duas vias.';
-    }catch(error){popup.close();throw error}
-    finally{button.disabled=false}
-  }
   const retentionForm = dialog.querySelector('[data-retention-settings]');
   const search = dialog.querySelector('[data-search]');
   const customerSearch = dialog.querySelector('[data-search-customer]');
@@ -259,7 +257,6 @@ async function openPrintAgent({queueOnly = false, pending = false, initialPane =
   const matches = dialog.querySelector('[data-matches]');
   let selectedMessage = null;
   let queueRows = [];
-  let ownsPrinter = false;
   let settingsState = {copies:2,senders:[],include_bot_numbers:true,retention_days:180};
   function selectPane(key){
     dialog.querySelectorAll('[data-pane-target]').forEach(button=>button.setAttribute('aria-selected',String(button.dataset.paneTarget===key)));
@@ -270,72 +267,11 @@ async function openPrintAgent({queueOnly = false, pending = false, initialPane =
     const tab=event.target.closest('[data-pane-target]');
     if(tab)selectPane(tab.dataset.paneTarget);
   });
-  const deviceId = printAgentDeviceId();
-  const printerStatus = dialog.querySelector('[data-printer-status]');
-  const claimButton = dialog.querySelector('[data-claim]');
-  const releaseButton = dialog.querySelector('[data-release]');
-  const designateButton = dialog.querySelector('[data-designate]');
-  const reassignButton = dialog.querySelector('[data-reassign]');
-  const deviceLabelField = dialog.querySelector('[data-device-label]');
-  try { deviceLabelField.value=localStorage.getItem('atualpecas:print-device-label')||''; } catch (_) {}
-  const deviceLabel = () => {
-    const value=String(deviceLabelField.value||'').trim().slice(0,80)||'Computador coletor';
-    try { localStorage.setItem('atualpecas:print-device-label',value); } catch (_) {}
-    return value;
-  };
-  const leaseToken = () => { try { return localStorage.getItem('atualpecas:printer-lease') || ''; } catch (_) { return ''; } };
-  const setLeaseToken = value => { try { if(value)localStorage.setItem('atualpecas:printer-lease',value);else localStorage.removeItem('atualpecas:printer-lease'); } catch (_) {} };
   const fmtBytes = value => { let n=Number(value||0),unit='B'; for(const next of ['KB','MB','GB','TB']){if(n<1024)break;n/=1024;unit=next;} return `${n.toLocaleString('pt-BR',{maximumFractionDigits:1})} ${unit}`; };
-  async function refreshPrinterStatus() {
-    try {
-      const current=await printAgentApi('printer/status');
-      ownsPrinter=Boolean(current.active && current.is_active_here && leaseToken());
-      const expiry=current.lease_until?new Date(current.lease_until).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit',second:'2-digit'}):'';
-      printerStatus.textContent=ownsPrinter?`Coletor fixo. Impressão ativa neste computador até ${expiry}.`:
-        current.active?`Coletor fixo em ${current.designated_owner_label || 'outro computador'}; posse em uso por ${current.owner_label || 'outro usuário'} até ${expiry}.`:
-        current.is_designated_here?'Coletor fixo neste computador. Ative a posse de impressão para emitir cupons.':
-        current.has_designated_device?`Coletor fixo em ${current.designated_owner_label || 'outro computador'}. Este computador só consulta a fila.`:
-        'Nenhum coletor foi fixado. Um administrador deve abrir esta janela no computador ligado à impressora e fixá-lo.';
-      designateButton.hidden=!current.can_manage_printer||current.has_designated_device;
-      reassignButton.hidden=!current.can_manage_printer||!current.has_designated_device||current.is_designated_here;
-      claimButton.hidden=!current.is_designated_here;
-      claimButton.disabled=ownsPrinter||Boolean(current.active&&!current.is_active_here);
-      releaseButton.hidden=!ownsPrinter;
-      releaseButton.disabled=!ownsPrinter;
-      retentionForm.hidden=!current.can_manage_printer;
-      deviceLabelField.disabled=!current.can_manage_printer||Boolean(current.is_designated_here);
-      if(current.designated_owner_label&&!deviceLabelField.value)deviceLabelField.value=current.designated_owner_label;
-      return current;
-    } catch(error) { printerStatus.textContent=error.message; ownsPrinter=false; return null; }
+  async function canManagePrinter() {
+    try { const current=await printAgentApi('printer/status'); return Boolean(current?.can_manage_printer); }
+    catch (_) { return false; }
   }
-  async function claimPrinter() {
-    claimButton.disabled=true;
-    try {
-      const result=await printAgentApi('printer/claim','POST',{device_id:deviceId,device_label:deviceLabel()});
-      if(!result.claimed){setLeaseToken('');ownsPrinter=false;printerStatus.textContent=`Impressora em uso por ${result.owner_label||'outro computador'} até ${new Date(result.lease_until).toLocaleTimeString('pt-BR')}.`;}
-      else {setLeaseToken(result.token);ownsPrinter=true;await refreshPrinterStatus();}
-    } catch(error) { printerStatus.textContent=error.message; }
-    finally { await refreshPrinterStatus();if(ownsPrinter)await listQueue(); }
-  }
-  claimButton.onclick=claimPrinter;
-  async function assignPrinter(endpoint, confirmText) {
-    if(confirmText&&!confirm(confirmText))return;
-    designateButton.disabled=true;reassignButton.disabled=true;
-    try {
-      await printAgentApi('printer/'+endpoint,'POST',{device_id:deviceId,device_label:deviceLabel()});
-      setLeaseToken('');ownsPrinter=false;
-      inform(endpoint==='reassign'?'Computador coletor transferido. Ative a impressão para continuar.':'Este computador foi fixado como coletor.');
-      await refreshPrinterStatus();await listQueue();
-    } catch(error) { printerStatus.textContent=error.message; }
-    finally { designateButton.disabled=false;reassignButton.disabled=false;await refreshPrinterStatus(); }
-  }
-  designateButton.onclick=()=>assignPrinter('designate');
-  reassignButton.onclick=()=>assignPrinter('reassign','Transferir o coletor e interromper a impressão no computador atual? Faça isso somente quando a impressora estiver disponível.');
-  releaseButton.onclick=async()=>{
-    releaseButton.disabled=true;
-    try { await printAgentApi('printer/release','POST',{device_id:deviceId});setLeaseToken('');ownsPrinter=false;await refreshPrinterStatus();await listQueue(); }
-    catch(error) { printerStatus.textContent=error.message;await refreshPrinterStatus(); }
-  };
   async function loadStorage() {
     try {
       const data=await printAgentApi('storage');
@@ -343,13 +279,6 @@ async function openPrintAgent({queueOnly = false, pending = false, initialPane =
       dialog.querySelector('[data-storage]').textContent=`Banco: ${fmtBytes(data.database_bytes)} · Fila de impressão: ${fmtBytes(data.print_queue_bytes)} · ${data.queue_rows} registro(s) · ${data.message_bodies} mensagens guardadas · ${trend}`;
     } catch(error) { dialog.querySelector('[data-storage]').textContent=error.message; }
   }
-  refreshPrinterStatus();
-  const leaseTimer=setInterval(async()=>{
-    if(!dialog.open||!leaseToken())return;
-    try { const renewed=await printAgentApi('printer/heartbeat','POST',{device_id:deviceId});ownsPrinter=renewed.active;await refreshPrinterStatus(); }
-    catch(_){setLeaseToken('');ownsPrinter=false;await refreshPrinterStatus();}
-  },30000);
-  dialog.addEventListener('close',()=>clearInterval(leaseTimer),{once:true});
   if(!queueOnly)loadStorage();
 
   function showOrders(orders) {
@@ -363,16 +292,38 @@ async function openPrintAgent({queueOnly = false, pending = false, initialPane =
   }
 
   let before = null, generation = 0, searchGeneration = 0;
+  let queueFilter = pending ? 'pending' : (queueOnly ? 'all' : 'orders');
   function clearLink(){
     selectedMessage = null;
     searchGeneration++;
     matches.replaceChildren();
   }
+  function syncQueueFilterUi(){
+    dialog.querySelectorAll('[data-queue-filter]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.queueFilter===queueFilter)));
+    const note=dialog.querySelector('[data-queue-note]');
+    if(note) note.textContent=queueFilter==='orders'
+      ? 'Pedidos com cupom e status da impressão automática pelo coletor.'
+      : queueFilter==='pending'
+      ? 'Mensagens aguardando conferência (vinculação a pedido, testes etc.).'
+      : 'Todos os itens da fila do WhatsApp 4.';
+  }
+  dialog.querySelectorAll('[data-queue-filter]').forEach(button=>{
+    button.onclick=()=>{
+      queueFilter=button.dataset.queueFilter;
+      before=null;
+      clearLink();
+      syncQueueFilterUi();
+      listQueue(null).catch(error=>inform(error.message));
+    };
+  });
   async function listQueue(cursor = before) {
     const token = ++generation;
-    const path = queueOnly ? 'queue?wa4=true' + (pending ? '&pending=true' : '') + (cursor ? '&before='+cursor : '') : 'queue';
+    let path;
+    if(queueFilter==='orders') path='queue?linked=true';
+    else if(queueFilter==='pending') path='queue?wa4=true&pending=true';
+    else path=queueOnly ? 'queue?wa4=true' : 'queue';
+    if(cursor) path += (path.includes('?')?'&':'?') + 'before='+cursor;
     const rows = await printAgentApi(path);
-    await refreshPrinterStatus();
     if(token !== generation || !dialog.open) return;
     if(cursor !== before || (selectedMessage && !rows.some(r=>r.id===selectedMessage && !r.order_id))) clearLink();
     before = cursor;
@@ -402,6 +353,7 @@ async function openPrintAgent({queueOnly = false, pending = false, initialPane =
           : '<small>Somente consulta: solicite acesso de registro de pedidos para vincular ou cadastrar.</small>';
       return `<article><b>${row.order_id?`Pedido #${esc(row.order_number)} · ${esc(row.customer_name)}`:`Mensagem #${row.id} · ${esc(row.sender || '')}`}</b>
         ${row.order_id?`<small class="print-agent-sale-origin">Origem comercial: ${row.sale_origin==='whatsapp'?'Venda WhatsApp':row.sale_origin==='presencial'?'Venda presencial':'Não informada'}</small>`:''}
+        ${row.admin_test_order?'<small>Admin de testes (666)</small>':''}
         ${row.message_id ? `<small>Entrada na fila: ${esc(new Date(row.created_at).toLocaleString('pt-BR'))} · ${row.order_id?'Vinculada':'Pendente em Pedidos'}</small>` : ''}
         ${row.order_id && row.payment_confirmed && row.payload_snapshot?.order?.payment_method === 'nao_informado' ? '<small>Pago · meio não informado</small>' : ''}
         ${row.message_text?`<p>${esc(row.message_text)}</p>`:''}
@@ -413,18 +365,21 @@ async function openPrintAgent({queueOnly = false, pending = false, initialPane =
             <button type="button" data-text-order="${row.id}" data-origin="presencial">Registrar pago · Balcão</button><button type="button" data-text-order="${row.id}" data-origin="">Registrar sem preencher origem</button>
             <button type="button" data-text-order="${row.id}" data-origin="whatsapp">Registrar pago · Online</button>` : ''}
         </div>
-        ${row.payload_snapshot && !row.issued_at ? '<small>Cupom pronto para o coletor.</small>' : ''}
         ${(row.history||[]).length?`<details><summary>Histórico do recebedor</summary><ol>${row.history.map(item=>`<li>${esc(({order_linked:'Pedido vinculado',coupon_prepared:'Cupom preparado',coupon_reprinted:'Cupom reimpresso',print_dialog_closed:'Janela de impressão fechada',message_content_redacted:'Texto da mensagem removido por retenção'}[item.event_type]||item.event_type))}${item.details?.sale_origin?` · ${item.details.sale_origin==='whatsapp'?'Venda WhatsApp':'Venda presencial'}`:''} · ${esc(item.actor)} · ${esc(new Date(item.created_at).toLocaleString('pt-BR'))}${item.copies?` · ${esc(item.copies)} via(s)`:''}</li>`).join('')}</ol></details>`:''}</article>`
-    }).join('') : '<p>Nenhum pedido na fila.</p>';
+    }).join('') : `<p>${queueFilter==='orders'?'Nenhum pedido ou cupom na fila.':queueFilter==='pending'?'Nenhuma mensagem em conferência.':'Nenhum item na fila.'}</p>`;
   }
   try {
-    const current = await refreshPrinterStatus();
-    if(current?.can_manage_printer&&!queueOnly) {
+    const canManage = await canManagePrinter();
+    retentionForm.hidden = !canManage || queueOnly;
+    if(canManage && !queueOnly) {
       void configureWindowsPrinter(dialog);
-      const settings = await senderSettings();
-      retentionForm.elements.retention_days.value = settings.retention_days == null ? '' : String(settings.retention_days);
-      settingsState = {revision:settings.revision,copies:settings.copies,senders:settings.senders,include_bot_numbers:settings.include_bot_numbers,retention_days:settings.retention_days};
+      try {
+        const settings = await senderSettings();
+        retentionForm.elements.retention_days.value = settings.retention_days == null ? '' : String(settings.retention_days);
+        settingsState = {revision:settings.revision,copies:settings.copies,senders:settings.senders,include_bot_numbers:settings.include_bot_numbers,retention_days:settings.retention_days};
+      } catch (_) {}
     }
+    syncQueueFilterUi();
     await listQueue();
     if(!queueOnly)await loadStorage();
   } catch (error) { inform(error.message); }
@@ -490,7 +445,7 @@ async function openPrintAgent({queueOnly = false, pending = false, initialPane =
     const button = event.target.closest('button');
     if (!button) return;
     if (button.matches('[data-pane-target]')) return;
-    const {link, suggest, order, origin, issue, register, textOrder, editCustomer, cancelAdminTest} = button.dataset;
+    const {link, suggest, order, origin, register, textOrder, editCustomer, cancelAdminTest} = button.dataset;
     if(cancelAdminTest){
       if(!confirm('Cancelar este pedido de teste administrativo e devolver a quantidade ao estoque?'))return;
       button.disabled=true;
@@ -551,10 +506,6 @@ async function openPrintAgent({queueOnly = false, pending = false, initialPane =
         await listQueue();
       } catch (error) { inform(error.message); button.disabled = false; }
     }
-    if (issue) {
-      try { inform(await issueTicket(issue,button)); }
-      catch(error){inform(error.message)}
-    }
   });
 }
 
@@ -562,29 +513,6 @@ async function openIncomingOrderQueue() {
   return openPrintAgent({queueOnly:true});
 }
 
-function printAgentReceipt(data) {
-  const value = price => Number(price).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
-  const rows = data.items.map(item=>`<article class="receipt-item"><strong>${esc(item.name)}</strong>
-    <small>Qtd.: ${esc(Number(item.quantity))}${item.price==null?'':` · Unitário: ${esc(value(item.price))} / ${esc(item.unit || 'unidade')}`}</small>
-    <b>${item.price==null?'—':esc(value(Number(item.quantity)*Number(item.price)))}</b></article>`).join('');
-  const total = data.items.every(item=>item.price!=null) ? value(data.items.reduce((sum,item)=>sum+Number(item.quantity)*Number(item.price),0)) : '';
-  const payment = {pix:'Pix',dinheiro:'Dinheiro',credito:'Crédito',nao_informado:'Pago · meio não informado'}[data.order.payment_method] || 'A confirmar';
-  const date = data.order.requested_at
-    ? new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Sao_Paulo'}).format(new Date(data.order.requested_at)) : '';
-  const type = data.origin==='whatsapp'?'Online':data.origin==='presencial'?'Balcão':'Origem não informada';
-  return window.renderCouponCopies(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Pedido #${esc(data.order.order_number)}</title>
-    <style>@page{size:80mm auto;margin:3mm}body{margin:auto;width:74mm;max-width:100%;font:12px Arial;color:#111}
-    h1,h2,.receipt-address{text-align:center;margin:4px 0}.receipt-item{display:grid;grid-template-columns:minmax(0,1fr) auto;padding:3px 0}.receipt-item small{grid-column:1}.receipt-item b{grid-column:2;grid-row:1/3;align-self:center}
-    .receipt-total{border-top:1px solid #999;display:flex;justify-content:space-between;font-weight:bold}.receipt-footer{margin:6px 0}.receipt-meta{margin:5px 0}</style></head>
-    <body><main class="receipt"><h1>Atual Peças</h1><div class="receipt-address">Rua Quinze de Novembro, 377 · Centro · São José dos Campos/SP · CEP 12210-070</div>
-    <h2>PEDIDO</h2><div class="receipt-meta">${date?`<div><b>Data:</b> ${esc(date)}</div>`:''}
-    <div><b>Nº do pedido:</b> ${esc(data.order.order_number)}</div><div><b>Cliente:</b> ${esc(data.order.customer_name)}</div>
-    ${data.reprint?'<div>Reimpressão</div>':''}</div><strong>ITENS</strong>${rows}
-    <div class="receipt-total"><span>${total?'TOTAL':'TOTAL A CONFIRMAR'}</span><span>${esc(total)}</span></div>
-    <footer class="receipt-footer"><div><b>Tipo pedido:</b> ${type}</div><div><b>Vendedora:</b> ${esc(data.order.seller_name || 'Não informada')}</div>
-    <div><b>Pagamento:</b> ${payment}</div></footer></main>
-    <script>window.addEventListener('load',()=>setTimeout(()=>window.print(),250));</script></body></html>`);
-}
 
 
 // Compatibility for the deployed settings API. Check again immediately before a write.

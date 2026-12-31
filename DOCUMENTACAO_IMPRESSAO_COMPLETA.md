@@ -167,7 +167,7 @@ Ver `ESPEC_WIN_APP.md` (especificação v1.0). Resumo:
 ## 7.0 Interface do agente de impressão (31/12/2026)
 - Tela **Agente de impressão** com 3 abas: **Computador coletor**, **Pedidos e cupons**, **Armazenamento**. A antiga aba **WhatsApp 4** foi removida (pedidos já aparecem na tela de Pedidos).
 - **Pedidos e cupons** mostra o status automático do coletor (aguardando, em impressão, impresso 2 vias, falha, cancelado); o botão legado de impressão pelo navegador foi removido da fila. Pedidos do admin 666 têm **Cancelar teste (estornar estoque)**.
-- Auditoria completa: `AUDITORIA_COLETOR_WA4_20261231.md`.
+- Auditoria completa: `AUDITORIA_COLETOR_WA4_20261231.md`. Reformulação da tela: `UI_AGENTE_IMPRESSAO_REFORMULADA.md` (3 abas; filtros Pedidos e cupons / Em conferência / Tudo; remoção total do legado de impressão pelo navegador; cartões com coletor ativo destacado; admin 666 fora da lista de remetentes de teste).
 
 ## 7.1 Agente Windows nativo (implementado em 31/12/2026 — v20261231.12)
 

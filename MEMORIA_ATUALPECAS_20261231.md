@@ -43,6 +43,8 @@
 - Fila **Pedidos e cupons** mostra status automático do coletor (spooled/claimed/needs_review/aguardando/cancelado), sem botão legado de impressão pelo navegador; duplicatas de teste ocultas da fila/pendências; `_test_senders` corrigido; agente v20261231.12 ignora 502/503/504 transitórios no diagnóstico; polling rápido (painel 0,5 s; agente ~0,4 s no /native/next).
 - Pedido 195 (id 135) do admin 666 foi processado e impresso automaticamente (~2,6 s do registro do pedido às 2 vias). Auditoria completa em `AUDITORIA_COLETOR_WA4_20261231.md`.
 
+- **Reformulação da tela Agente de impressão (31/12/2026):** 3 abas (Computador coletor, Fila e cupons, Armazenamento); coletor ativo destacado; filtros da fila (Pedidos e cupons / Em conferência / Tudo) com `queue?linked=true`; removido todo o código legado de impressão pelo navegador e da aba WhatsApp 4; admin 666 excluído dos remetentes de teste; validado via proxy/admin e `node --check`. Documento: `UI_AGENTE_IMPRESSAO_REFORMULADA.md`.
+
 ## Pendências
 1. **Etapa 2 / fluxo automático:** **validado em 31/12/2026** — teste lease/issue/printed e depois fluxo nativo definitivo (`/native/windows` → `/native/next` → impressão → `/native/result`) com o pedido 183, 2 vias confirmadas fisicamente pela COM3 e pela impressora padrão do Windows; banco restaurado/verificado após cada teste. Token nativo provisionado no painel; pendência apenas de recriar `/run/secrets/native-printer-token` se o container do painel for recriado (procedimento documentado).
 2. **Numeração do pedido** letra + 4 dígitos em todo o sistema — aguardar definição da letra/regra (pedidos existentes? após 9999?).
