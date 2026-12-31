@@ -55,8 +55,7 @@ Sem esse comando os comandos de tamanho de fonte (`GS !`) não funcionam.
 - **Acentuação (dois pontos obrigatórios):**
   1. A impressora inicia em CP850; o cupom precisa enviar `ESC t 04` (CP860) no início do corpo de **cada via** e codificar o texto em CP860. Sem isso, `Balcão`/`ã` saem trocados.
   2. O agente deve ler o JSON da API como **UTF-8 explícito** (no Windows PowerShell 5.1, `Invoke-WebRequest` pode decodificar JSON sem charset como Latin-1 e gerar mojibake antes de codificar). O agente v20261231.7 usa `HttpWebRequest` + `StreamReader` UTF-8.
-  - Teste conhecido (pedido 183, v20261231.8 com cabeçalho centralizado): 1337 bytes, SHA-256 `f0bb87bc892c2cab37e71a83669c1ab5e66996bc3b1e1a84a58674997ac8854a`.
-  - **v20261231.10 (título com 5 espaços centralizado em 21 colunas + linha em branco):** **1349 bytes**, SHA-256 `d9ce418e56b332863f8b1213706ae6119c9a178f391f21548e394dca6a772fa0`.
+  - **v20261231.10 (versão atual — sem `ESC a`; cabeçalho por espaços; título 5 espaços + linha em branco):** **1365 bytes**, SHA-256 `d5758dce4b37b560ec73d5064fbeba27cf8c04b35f40c90f790395ae7be52ae1`. O binário NÃO contém `1B 61` (`ESC a`).
 
 ## 4. Estrutura oficial do cupom (linha a linha)
 
@@ -108,14 +107,15 @@ Sem esse comando os comandos de tamanho de fonte (`GS !`) não funcionam.
 - Campos padrão: `PEDIDO` usa `order_number`; `Cliente` usa `customer_name_snapshot`; `Data` usa `requested_at` convertido para America/Sao_Paulo (format `dd/mm/yyyy hh:mm`).
 - `Vendedora` usa `seller_name` (se ausente: `Nao informada`).
 
-### Exemplo real aprovado (pedido 183)
+### Exemplo real aprovado (pedido 183 — layout v20261231.10)
 ```
-                ATUAL PECAS
-Rua Quinze de Novembro, 377 - Centro
-    Sao Jose dos Campos/SP CEP 12210-070
-                  VIA CLIENTE
+          ATUAL PECAS              ← 2x2, 5 espaços (21 colunas), negrito
+                                   ← 1 linha em branco
+   Rua Quinze de Novembro, 377 - Centro       ← centralizado por espaços (42 col.)
+   Sao Jose dos Campos/SP CEP 12210-070       ← centralizado por espaços
+               VIA CLIENTE                    ← centralizado; 2ª via: VIA LOJA
   ----------------------------------------
-                 PEDIDO 183
+                PEDIDO 183                    ← centralizado por espaços
   Data: 29/12/2026 18:38
   Cliente: Consumidor Balcão WA4
   ----------------------------------------
@@ -130,8 +130,9 @@ Rua Quinze de Novembro, 377 - Centro
   Pagamento: Pago - meio nao informado
   Tipo pedido: Online
   (3 linhas em branco)
-  ✂ corte
+  ✂ corte parcial (entre vias) / corte total (fim)
 ```
+> Não usar `ESC a` (`1B 61`): gerou dois quadradinhos abaixo do título nesta MP-4200 TH.
 
 ## 5. Implementação (arquivos locais)
 
