@@ -1,0 +1,43 @@
+# Número Admin de Testes (final 666) — pedido real, estoque e cancelamento com estorno
+
+**Data:** 31/12/2026  
+**Número admin:** `5512988974666` (final **666**)  
+**Escopo:** WhatsApp 4, pedido, estoque, cupom e botão de cancelamento no painel.
+
+## Regra
+- O número **5512988974666** é o **Admin de Testes**. Mensagens dele no WhatsApp 4 **não** entram mais como treino sem efeito comercial (`wa4_training_since_v1` foi limpo para `{}`).
+- Mensagem válida de pedido desse número segue o fluxo real:
+  1. cria pedido `source='whatsapp'` com `metadata.admin_test=true` e `metadata.admin_test_sender='5512988974666'`;
+  2. confirma pagamento (`nao_informado` por padrão; respeita `pix`/`dinheiro` declarado);
+  3. **baixa o estoque uma única vez** (`order_stock_outflow`, `paid_print_stock_applied=true`);
+  4. prepara cupom e o agente Windows imprime as 2 vias automaticamente;
+  5. aparece no painel **Agente de impressão → Pedidos e cupons** com o botão **“Cancelar teste (estornar estoque)”**.
+- O botão chama `POST /api/print-agent/queue/{queue_id}/cancel-admin-test` (somente administrador; somente pedido com `admin_test=true` cuja mensagem veio do 666):
+  - devolve ao estoque exatamente as quantidades de `order_stock_outflow` do pedido (lock `FOR UPDATE` no produto);
+  - grava `audit_events` `order_stock_reversal` por produto e `admin_test_order_cancelled`;
+  - marca pedido e itens como `cancelado`, `metadata.stock_reversed=true`, `cancelled_admin_test=true`;
+  - marca `payload_snapshot.native_state='cancelled'` e o pedido cancelado deixa de ser retirado por `/native/next`;
+  - não altera o checkout (trigger de imutabilidade WA4 permanece intacto);
+  - é idempotente: segunda chamada em pedido já cancelado/estornado não devolve estoque novamente.
+- O endpoint `/printer/training-sender` rejeita o número 666 (não pode voltar a ser “somente testes” por engano).
+- O número de teste técnico `5512991151732` (env `WA4_TEST_SENDERS`) continua como treino sem efeito comercial.
+- Mensagens de conversa/fora do formato continuam em conferência; não movem estoque.
+
+## Implementação (código)
+- `ADMIN_TEST_SENDER = "5512988974666"` e `_is_admin_test_sender()` em `print_agent.py`.
+- `_sync_pages`: remove `ADMIN_TEST_SENDER` de `tests` (mesmo que exista em simulações), garantindo o fluxo real do admin.
+- `_register_text_order`: `_mark_admin_test_order()` marca `admin_test`/`admin_test_sender` no pedido.
+- `_guard_list`: a checagem de lista repetida ignora mensagens de treino (`wa4_review=_TEST_REVIEW`), permitindo reenviar o mesmo teste que antes caiu como treino.
+- `_cancel_admin_test_order()` + rota `POST /queue/{queue_id}/cancel-admin-test`.
+- `static/print-agent.js`: campos `order_status`/`admin_test_order` na fila e botão “Cancelar teste (estornar estoque)”; atualizar a página com Ctrl+F5.
+
+## Teste realizado (transação com rollback)
+- Remetente 666 reconhecido (fora de `tests`/simulações); pedido criado com `admin_test=true`, pago, estoque `20 → 19`, cupom `native_eligible=true`;
+- cancelamento: estoque `19 → 20`, pedido/itens `cancelado`, `stock_reversed=true`, 1 `order_stock_reversal`, 1 `admin_test_order_cancelled`, snapshot `native_state=cancelled`;
+- rollback confirmado: máximo de pedido continua 185, zero pedidos `admin_test`, zero linhas de teste na fila, estoque 20.
+
+## Backup e rollback
+- Backup antes da mudança: `/home/backups/atualpecas/admin-test-666-20261231/` (`tables.sql` 40 MB das tabelas envolvidas, `print_agent.py.before`, `print-agent.js.before`, `wa4_training_since_before.txt` = `{"5512988974666": 1797447673}`).
+- Rollback do código: restaurar `print_agent.py.before`/`print-agent.js.before` no container do painel e reiniciar.
+- Rollback da configuração de treino: `UPDATE app_settings SET valor='{"5512988974666": 1797447673}' WHERE chave='wa4_training_since_v1';` (não recomendado — voltaria o 666 para treino sem estoque).
+- Dump `tables.sql` disponível para restauração completa das tabelas envolvidas, se necessário.

@@ -80,6 +80,11 @@ class CouponPrintAudit(BaseModel):
 
 
 _TEST_REVIEW = "TESTE WA4 · sem efeito comercial"
+ADMIN_TEST_SENDER = "5512988974666"
+
+
+def _is_admin_test_sender(sender):
+    return phone_number(sender) in {ADMIN_TEST_SENDER, "12988974666"}
 
 
 def _test_senders():
@@ -756,13 +761,21 @@ def _guard_list(cur, entry, customer, items, lines):
     # Include retained pre-upgrade messages, even unresolved ones.
     raw = ' '.join(entry['message_text'].split()).casefold()
     if cur.execute("""SELECT 1 FROM print_agent_queue WHERE id<>%s AND sender=%s
+        AND wa4_review IS DISTINCT FROM %s
         AND lower(trim(regexp_replace(message_text,'[[:space:]]+',' ','g')))=%s LIMIT 1""",
-        (entry['id'],entry['sender'],raw)).fetchone():
+        (entry['id'],entry['sender'],_TEST_REVIEW,raw)).fetchone():
         raise HTTPException(409, _REPEAT_LIST)
     return signature
 
 
 _REPEAT_LIST = "Possivel lista repetida. Conferir venda e usar pedido numerado."
+
+
+def _mark_admin_test_order(cur, order_id, sender):
+    if _is_admin_test_sender(sender):
+        cur.execute("""UPDATE customer_orders SET metadata=coalesce(metadata,'{}'::jsonb)
+            || jsonb_build_object('admin_test', true, 'admin_test_sender', %s::text) WHERE id=%s""",
+            (phone_number(sender) or sender, order_id))
 
 
 def _register_text_order(cur, queue_id, selected_origin, operator, automatic=False, selected_payment=None, *, proof=None, pending_intake=False):
@@ -886,6 +899,7 @@ def _register_text_order(cur, queue_id, selected_origin, operator, automatic=Fal
             raise HTTPException(409, "Confirme a origem comercial")
         associate_message(cur, queue_id, order["id"], origin, operator)
         _stage_whatsapp_stock(cur, order["id"], paid_items)
+        _mark_admin_test_order(cur, order["id"], entry["sender"])
         entry.update(order_id=order["id"], sale_origin=origin)
         _save_coupon_snapshot(cur, entry, operator)
         return {"order_id": order["id"], "queue_id": queue_id}
@@ -899,6 +913,7 @@ def _register_text_order(cur, queue_id, selected_origin, operator, automatic=Fal
     if pending_intake:
         return {"order_id": order["id"], "queue_id": queue_id}
     _confirm_paid_print_order(cur, order, payment, operator, automatic, queue_id)
+    _mark_admin_test_order(cur, order["id"], entry["sender"])
     entry.update(order_id=order["id"], sale_origin=origin)
     _save_coupon_snapshot(cur, entry, operator)
     return {"order_id": order["id"], "queue_id": queue_id}
@@ -1186,6 +1201,7 @@ def _sync_pages(conn, receive_only, keys_ready):
     tests = _test_senders()
     tests.update({n:t for n,t in training.items() if n in original_senders})
     tests.pop(expected, None)
+    tests.pop(ADMIN_TEST_SENDER, None)
     senders = sorted((set(config.senders) | set(bots)) - tests.keys()) + sorted(tests)
     now_timestamp = int(datetime.now(timezone.utc).timestamp())
     fresh = set()
@@ -1475,6 +1491,8 @@ def queue(wa4: bool = False, before: int | None = None, pending: bool = False, t
                     entry['units'] = None
             return entries
         rows = cur.execute(f"""SELECT q.*,o.order_number,o.customer_id,o.customer_name_snapshot AS customer_name,
+           o.status AS order_status,
+           COALESCE(o.metadata->>'admin_test'='true', false) AS admin_test_order,
            (checkout.order_id IS NOT NULL) AS payment_confirmed,
            COALESCE((SELECT jsonb_agg(jsonb_build_object('event_type',h.event_type,'actor',h.actor,
                'created_at',h.created_at,'copies',h.copies,'details',h.details) ORDER BY h.created_at DESC)
@@ -1525,6 +1543,87 @@ def review_test(queue_id: int, payload: TestReviewAction, request: Request):
         _record_event(cur, "wa4_review", queue_id=queue_id, operator=actor(request),
                       details={"reason": _TEST_REVIEW, "action": payload.action, "text": text})
     return {"ok": True}
+
+
+def _cancel_admin_test_order(cur, entry, operator):
+    from .main import refresh_order_reservation_state
+    order = cur.execute("SELECT id,order_number,status,metadata FROM customer_orders WHERE id=%s FOR UPDATE",
+                        (entry["order_id"],)).fetchone()
+    if not order:
+        raise HTTPException(404, "Pedido não encontrado")
+    meta = order["metadata"] or {}
+    if not _is_admin_test_sender(entry["sender"]) or not meta.get("admin_test"):
+        raise HTTPException(403, "Cancelamento exclusivo do pedido de teste do número admin (final 666)")
+    if order["status"] == "cancelado":
+        if meta.get("stock_reversed") is True:
+            return {"ok": True, "already_cancelled": True, "order_id": str(order["id"]),
+                    "order_number": order["order_number"], "reversed": []}
+        raise HTTPException(409, "Pedido já cancelado")
+    if order["status"] == "entregue":
+        raise HTTPException(409, "Pedido já entregue; use o fluxo de devolução")
+    if meta.get("stock_reversed") is True:
+        raise HTTPException(409, "Estoque deste pedido já foi estornado")
+    outflows = cur.execute("""SELECT id,payload FROM audit_events
+        WHERE event_type='order_stock_outflow' AND payload->>'order_id'=%s
+        ORDER BY created_at,id""", (str(order["id"]),)).fetchall()
+    reversed_items = []
+    for event in outflows:
+        payload = event["payload"] or {}
+        product_id = payload.get("product_id")
+        quantity = Decimal(str(payload.get("quantity") or 0))
+        if not product_id or quantity <= 0:
+            raise HTTPException(409, "Baixa de estoque do pedido inconsistente")
+        product = cur.execute("SELECT id,stock_quantity FROM products WHERE id=%s FOR UPDATE",
+                              (product_id,)).fetchone()
+        if not product:
+            raise HTTPException(409, "Produto do estorno não encontrado")
+        previous = Decimal(str(product["stock_quantity"] or 0))
+        new_balance = previous + quantity
+        cur.execute("UPDATE products SET stock_quantity=%s, updated_at=now() WHERE id=%s",
+                    (new_balance, product_id))
+        reversal = {"product_id": product_id, "order_id": str(order["id"]),
+                    "order_item_id": payload.get("order_item_id"), "quantity": str(quantity),
+                    "previous_quantity": str(previous), "new_quantity": str(new_balance),
+                    "source": "whatsapp4_admin_test_cancel", "reversal_of_event": str(event["id"])}
+        cur.execute("""INSERT INTO audit_events(event_type,entity_type,entity_id,payload)
+            VALUES ('order_stock_reversal','product',%s,%s::jsonb)""",
+            (product_id, json.dumps(reversal)))
+        reversed_items.append(reversal)
+    cur.execute("""UPDATE customer_orders SET status='cancelado', updated_at=now(),
+        metadata=coalesce(metadata,'{}'::jsonb) || jsonb_build_object(
+            'stock_reversed', true, 'cancelled_admin_test', true,
+            'cancelled_at', now(), 'cancelled_by', %s::text) WHERE id=%s""",
+        (operator, order["id"]))
+    cur.execute("""UPDATE customer_order_items SET status='cancelado', updated_at=now()
+        WHERE order_id=%s AND status NOT IN ('entregue','cancelado')""", (order["id"],))
+    cur.execute("""UPDATE print_agent_queue SET payload_snapshot = CASE
+        WHEN payload_snapshot IS NULL THEN NULL
+        ELSE payload_snapshot || '{"native_state":"cancelled"}'::jsonb END
+        WHERE order_id=%s""", (order["id"],))
+    try:
+        refresh_order_reservation_state(cur, order["id"])
+    except Exception:
+        pass
+    detail = {"order_number": order["order_number"], "reversed": reversed_items, "operator": operator}
+    cur.execute("""INSERT INTO customer_order_events(order_id,event_type,description,metadata)
+        VALUES (%s,'cancelamento_teste_admin','Pedido de teste administrativo cancelado com estorno de estoque',%s::jsonb)""",
+        (order["id"], json.dumps(detail)))
+    cur.execute("""INSERT INTO audit_events(event_type,entity_type,entity_id,payload)
+        VALUES ('admin_test_order_cancelled','customer_order',%s,%s::jsonb)""",
+        (order["id"], json.dumps(detail)))
+    return {"ok": True, "order_id": str(order["id"]), "order_number": order["order_number"],
+            "reversed": reversed_items}
+
+
+@router.post("/queue/{queue_id}/cancel-admin-test")
+def cancel_admin_test_order(queue_id: int, request: Request):
+    _require_printer_admin(request)
+    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+        entry = cur.execute("SELECT * FROM print_agent_queue WHERE id=%s FOR UPDATE",
+                            (queue_id,)).fetchone()
+        if not entry or not entry["order_id"]:
+            raise HTTPException(404, "Mensagem de pedido de teste não encontrada")
+        return _cancel_admin_test_order(cur, entry, actor(request))
 
 
 @router.get("/orders")
@@ -1795,6 +1894,8 @@ def enable_training(payload: win.TrainingSender, request: Request):
         cur.execute("SELECT pg_advisory_xact_lock(%s)", (RECEIVER_SYNC_LOCK,))
         if payload.sender == receiver_number(cur) or payload.sender not in load_settings(cur).senders:
             raise HTTPException(409,"Selecione um remetente autorizado, diferente do receptor.")
+        if _is_admin_test_sender(payload.sender):
+            raise HTTPException(409,"O número admin de testes (final 666) segue o fluxo real e pode ser cancelado com estorno de estoque.")
         tests = win.read(cur,win.SIMULATIONS)
         tests.setdefault(payload.sender, int(time.time())+1)
         win.save(cur,win.SIMULATIONS,tests)

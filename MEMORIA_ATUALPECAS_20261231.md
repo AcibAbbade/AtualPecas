@@ -32,6 +32,10 @@
 ## Regra WA4 (31/12/2026)
 - **Mensagem de vendedora autorizada no WhatsApp 4 = pagamento já recebido**: pedido é criado/confirmado automaticamente como pago (`nao_informado` por padrão; respeita `pix`/`dinheiro` declarado), **estoque é baixado uma única vez** (`_stage_whatsapp_stock`, `paid_print_stock_applied=true`), cupom é preparado (`native_eligible=true`) e impresso pelo agente Windows. Trigger `wa4_guard_payment` atualizado para aceitar vendedor autorizado; backup `/home/backups/atualpecas/wa4-auto-paid-20261231/`; teste transacional com rollback OK; documentado em `REGRA_WA4_PAGO_ESTOQUE.md`. Mensagens sem formato válido/conversa continuam em conferência sem baixar estoque; mensagens antigas não são reprocessadas.
 
+## Admin de testes 666 (31/12/2026)
+- Número **5512988974666** reconhecido como **Admin de Testes**; removido do modo treino (`wa4_training_since_v1={}`). Mensagem válida do 666 segue o fluxo real (pedido pago + baixa de estoque + cupom impresso automaticamente) e recebe `metadata.admin_test=true`.
+- Botão **Cancelar teste (estornar estoque)** no painel (fila): `POST /api/print-agent/queue/{id}/cancel-admin-test` devolve ao estoque as quantidades de `order_stock_outflow`, grava `order_stock_reversal`/`admin_test_order_cancelled`, cancela pedido/itens e marca snapshot `cancelled`; idempotente. Documentado em `REGRA_ADMIN_TESTES_666.md`; backup `/home/backups/atualpecas/admin-test-666-20261231/`; teste transacional com rollback OK.
+
 ## Pendências
 1. **Etapa 2 / fluxo automático:** **validado em 31/12/2026** — teste lease/issue/printed e depois fluxo nativo definitivo (`/native/windows` → `/native/next` → impressão → `/native/result`) com o pedido 183, 2 vias confirmadas fisicamente pela COM3 e pela impressora padrão do Windows; banco restaurado/verificado após cada teste. Token nativo provisionado no painel; pendência apenas de recriar `/run/secrets/native-printer-token` se o container do painel for recriado (procedimento documentado).
 2. **Numeração do pedido** letra + 4 dígitos em todo o sistema — aguardar definição da letra/regra (pedidos existentes? após 9999?).

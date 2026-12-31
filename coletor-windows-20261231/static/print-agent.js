@@ -398,6 +398,8 @@ async function openPrintAgent({queueOnly = false, pending = false, initialPane =
       const textOrder = /^\s*Pedido\s+[^:;\r\n]+:/i.test(row.message_text || '');
       const actionMarkup = row.order_id
         ? `<button type="button" data-issue="${row.id}" ${ownsPrinter&&row.payment_confirmed?'':'disabled'}>${row.issued_at?'Reimprimir':'Imprimir pedido'}</button>
+           ${row.admin_test_order && row.order_status!=='cancelado' ? `<button type="button" data-cancel-admin-test="${row.id}">Cancelar teste (estornar estoque)</button>` : ''}
+           ${row.admin_test_order && row.order_status==='cancelado' ? '<small>Teste administrativo cancelado (estoque estornado)</small>' : ''}
            ${!row.payment_confirmed?'<small>Aguardando pagamento confirmado.</small>':''}
            ${row.message_id&&!row.issued_at&&printAgentCanCreateOrders()?`<button type="button" data-edit-customer="${row.id}">Editar cliente</button>`:''}`
         : printAgentCanCreateOrders()
@@ -578,7 +580,17 @@ async function openPrintAgent({queueOnly = false, pending = false, initialPane =
     const button = event.target.closest('button');
     if (!button) return;
     if (button.matches('[data-pane-target]')) return;
-    const {link, suggest, order, origin, issue, register, textOrder, editCustomer} = button.dataset;
+    const {link, suggest, order, origin, issue, register, textOrder, editCustomer, cancelAdminTest} = button.dataset;
+    if(cancelAdminTest){
+      if(!confirm('Cancelar este pedido de teste administrativo e devolver a quantidade ao estoque?'))return;
+      button.disabled=true;
+      try{
+        await printAgentApi('queue/'+cancelAdminTest+'/cancel-admin-test','POST',{});
+        inform('Pedido de teste cancelado e estoque estornado.');
+        await listQueue();
+      }catch(error){inform(error.message);button.disabled=false;}
+      return;
+    }
     if(editCustomer){
       editingCustomerFor=editCustomer;
       customerResults.replaceChildren();
