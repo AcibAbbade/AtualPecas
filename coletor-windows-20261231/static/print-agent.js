@@ -142,7 +142,7 @@ async function openPrintAgent({queueOnly = false, pending = false, initialPane =
     dialog.print-agent [hidden]{display:none!important}
     dialog.print-agent .pa-header{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 8px;padding:9px 12px;background:#222426;color:#fff;border-radius:4px}
     dialog.print-agent .pa-header h2{margin:0;font-size:18px}
-    dialog.print-agent .pa-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin-bottom:8px;padding:4px;border:1px solid #9ca5aa;border-radius:5px;background:linear-gradient(#f8f9f9,#d0d3d4);box-shadow:inset 0 1px 2px #fff,0 2px 3px #0002}
+    dialog.print-agent .pa-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-bottom:8px;padding:4px;border:1px solid #9ca5aa;border-radius:5px;background:linear-gradient(#f8f9f9,#d0d3d4);box-shadow:inset 0 1px 2px #fff,0 2px 3px #0002}
     dialog.print-agent .pa-tabs button,dialog.print-agent button{min-height:36px;padding:6px 10px;border:1px solid #9ba4a9;border-radius:4px;background:linear-gradient(#fff,#d6d9da);color:#202326;font-weight:650;box-shadow:inset 0 1px 0 #fff,0 2px 3px #0003;cursor:pointer}
     dialog.print-agent .pa-tabs button[aria-selected="true"]{background:linear-gradient(#47728c,#31556c);border-color:#28495c;color:#fff;box-shadow:inset 0 1px 0 #ffffff80,inset 0 -2px 0 #172d3a45,0 2px 3px #0004}
     dialog.print-agent :is(button,input,select,textarea):focus-visible{outline:2px solid #31556c;outline-offset:2px}
@@ -164,7 +164,6 @@ async function openPrintAgent({queueOnly = false, pending = false, initialPane =
   <header class="pa-header"><h2>${queueOnly?'Fila de pedidos · WhatsApp 4':'Agente de impressão'}</h2><button type="button" aria-label="Fechar" data-close>×</button></header>
   <nav class="pa-tabs" role="tablist" aria-label="Funções do agente">
     <button type="button" role="tab" data-pane-target="printer" aria-selected="true">Computador coletor</button>
-    <button type="button" role="tab" data-pane-target="whatsapp" aria-selected="false">WhatsApp 4</button>
     <button type="button" role="tab" data-pane-target="queue" aria-selected="false">Pedidos e cupons</button>
     <button type="button" role="tab" data-pane-target="storage" aria-selected="false">Armazenamento</button>
   </nav>
@@ -204,12 +203,6 @@ async function openPrintAgent({queueOnly = false, pending = false, initialPane =
         <div class="pa-actions"><button type="button" data-designate>Fixar como coletor</button><button type="button" data-reassign hidden>Transferir coletor para este computador</button><button type="button" data-claim>Ativar impressão</button><button type="button" data-release>Liberar posse</button></div>
         <p class="pa-note">Somente o computador coletor designado pode emitir cupons pelo painel.</p>
       </div>
-    </section>
-    <section class="pa-pane" role="tabpanel" data-pane="whatsapp" hidden><h3>Recebedor de pedidos · WhatsApp 4</h3>
-      <p class="pa-status" data-receiver></p><div data-pair-qr></div>
-      <div data-settings hidden></div>
-      <div class="pa-actions" data-session-controls><button type="button" data-pair>Gerar / atualizar QR</button><button type="button" data-disconnect>Desconectar WhatsApp 4</button><button type="button" data-sync>Sincronizar mensagens agora</button></div>
-      <p class="pa-status" data-connect role="status">A coleta é executada em segundo plano no servidor enquanto o serviço estiver ativo.</p>
     </section>
     <section class="pa-pane" role="tabpanel" data-pane="queue" hidden><h3>Mensagens autorizadas, pedidos e cupons</h3>
       <p class="pa-note">Mensagens em conferência ainda não estão vinculadas a um pedido. Confira o motivo antes de agir. Testes ficam em Pedidos, sem efeito comercial.</p>
@@ -258,7 +251,6 @@ async function openPrintAgent({queueOnly = false, pending = false, initialPane =
     }catch(error){popup.close();throw error}
     finally{button.disabled=false}
   }
-  const senderPane = dialog.querySelector('[data-settings]');
   const retentionForm = dialog.querySelector('[data-retention-settings]');
   const search = dialog.querySelector('[data-search]');
   const customerSearch = dialog.querySelector('[data-search-customer]');
@@ -268,13 +260,12 @@ async function openPrintAgent({queueOnly = false, pending = false, initialPane =
   let selectedMessage = null;
   let queueRows = [];
   let ownsPrinter = false;
-  let pairTimer = null;
   let settingsState = {copies:2,senders:[],include_bot_numbers:true,retention_days:180};
   function selectPane(key){
     dialog.querySelectorAll('[data-pane-target]').forEach(button=>button.setAttribute('aria-selected',String(button.dataset.paneTarget===key)));
     dialog.querySelectorAll('[data-pane]').forEach(pane=>pane.hidden=pane.dataset.pane!==key);
   }
-  if(!queueOnly)selectPane(connectionAction?'whatsapp':initialPane);
+  if(!queueOnly)selectPane(initialPane==='whatsapp'?'printer':initialPane);
   dialog.querySelector('.pa-tabs').addEventListener('click',event=>{
     const tab=event.target.closest('[data-pane-target]');
     if(tab)selectPane(tab.dataset.paneTarget);
@@ -286,7 +277,6 @@ async function openPrintAgent({queueOnly = false, pending = false, initialPane =
   const designateButton = dialog.querySelector('[data-designate]');
   const reassignButton = dialog.querySelector('[data-reassign]');
   const deviceLabelField = dialog.querySelector('[data-device-label]');
-  const sessionControls = dialog.querySelector('[data-session-controls]');
   try { deviceLabelField.value=localStorage.getItem('atualpecas:print-device-label')||''; } catch (_) {}
   const deviceLabel = () => {
     const value=String(deviceLabelField.value||'').trim().slice(0,80)||'Computador coletor';
@@ -312,13 +302,9 @@ async function openPrintAgent({queueOnly = false, pending = false, initialPane =
       claimButton.disabled=ownsPrinter||Boolean(current.active&&!current.is_active_here);
       releaseButton.hidden=!ownsPrinter;
       releaseButton.disabled=!ownsPrinter;
-      senderPane.hidden = !current.can_manage_printer || queueOnly;
-      if (senderPane.hidden) senderPane.replaceChildren();
       retentionForm.hidden=!current.can_manage_printer;
-      sessionControls.hidden=!current.can_manage_printer;
       deviceLabelField.disabled=!current.can_manage_printer||Boolean(current.is_designated_here);
       if(current.designated_owner_label&&!deviceLabelField.value)deviceLabelField.value=current.designated_owner_label;
-      if(!current.can_manage_printer)dialog.querySelector('[data-receiver]').textContent='A configuração do número e das permissões é reservada ao administrador.';
       return current;
     } catch(error) { printerStatus.textContent=error.message; ownsPrinter=false; return null; }
   }
@@ -396,11 +382,20 @@ async function openPrintAgent({queueOnly = false, pending = false, initialPane =
     dialog.querySelector('[data-older]').disabled = rows.length < 60;
     dialog.querySelector('[data-queue]').innerHTML = rows.length ? rows.map(row => {
       const textOrder = /^\s*Pedido\s+[^:;\r\n]+:/i.test(row.message_text || '');
+      const nativeState = row.payload_snapshot?.native_state || '';
+      let couponStatus = '';
+      if (row.order_status === 'cancelado') couponStatus = '<small>Pedido cancelado.</small>';
+      else if (!row.payment_confirmed) couponStatus = '<small>Aguardando pagamento confirmado.</small>';
+      else if (!row.payload_snapshot) couponStatus = '<small>Cupom ainda não preparado para o coletor.</small>';
+      else if (!row.issued_at) couponStatus = '<small>Cupom aguardando retirada pelo coletor.</small>';
+      else if (nativeState === 'spooled') couponStatus = '<small>Cupom impresso pelo coletor (2 vias).</small>';
+      else if (nativeState === 'claimed') couponStatus = '<small>Cupom em impressão pelo coletor.</small>';
+      else if (nativeState === 'needs_review') couponStatus = '<small>Falha na impressão — verifique o coletor.</small>';
+      else couponStatus = '<small>Cupom emitido.</small>';
       const actionMarkup = row.order_id
-        ? `<button type="button" data-issue="${row.id}" ${ownsPrinter&&row.payment_confirmed?'':'disabled'}>${row.issued_at?'Reimprimir':'Imprimir pedido'}</button>
+        ? `${couponStatus}
            ${row.admin_test_order && row.order_status!=='cancelado' ? `<button type="button" data-cancel-admin-test="${row.id}">Cancelar teste (estornar estoque)</button>` : ''}
            ${row.admin_test_order && row.order_status==='cancelado' ? '<small>Teste administrativo cancelado (estoque estornado)</small>' : ''}
-           ${!row.payment_confirmed?'<small>Aguardando pagamento confirmado.</small>':''}
            ${row.message_id&&!row.issued_at&&printAgentCanCreateOrders()?`<button type="button" data-edit-customer="${row.id}">Editar cliente</button>`:''}`
         : printAgentCanCreateOrders()
           ? `<button type="button" data-link="${row.id}" data-suggest="${esc(row.suggested_order_number||'')}">Vincular a um pedido pago</button>`
@@ -418,25 +413,15 @@ async function openPrintAgent({queueOnly = false, pending = false, initialPane =
             <button type="button" data-text-order="${row.id}" data-origin="presencial">Registrar pago · Balcão</button><button type="button" data-text-order="${row.id}" data-origin="">Registrar sem preencher origem</button>
             <button type="button" data-text-order="${row.id}" data-origin="whatsapp">Registrar pago · Online</button>` : ''}
         </div>
-        ${row.payload_snapshot && !row.issued_at ? '<small>Cupom pronto para impressão.</small>' : ''}
-        ${row.issued_at?`<small>Cupom preparado · ${row.copies} via(s). A impressão física depende da janela do navegador.</small>`:''}
+        ${row.payload_snapshot && !row.issued_at ? '<small>Cupom pronto para o coletor.</small>' : ''}
         ${(row.history||[]).length?`<details><summary>Histórico do recebedor</summary><ol>${row.history.map(item=>`<li>${esc(({order_linked:'Pedido vinculado',coupon_prepared:'Cupom preparado',coupon_reprinted:'Cupom reimpresso',print_dialog_closed:'Janela de impressão fechada',message_content_redacted:'Texto da mensagem removido por retenção'}[item.event_type]||item.event_type))}${item.details?.sale_origin?` · ${item.details.sale_origin==='whatsapp'?'Venda WhatsApp':'Venda presencial'}`:''} · ${esc(item.actor)} · ${esc(new Date(item.created_at).toLocaleString('pt-BR'))}${item.copies?` · ${esc(item.copies)} via(s)`:''}</li>`).join('')}</ol></details>`:''}</article>`
     }).join('') : '<p>Nenhum pedido na fila.</p>';
   }
   try {
     const current = await refreshPrinterStatus();
-      if(current?.can_manage_printer&&!queueOnly) {
+    if(current?.can_manage_printer&&!queueOnly) {
       void configureWindowsPrinter(dialog);
       const settings = await senderSettings();
-      dialog.querySelector('[data-receiver]').textContent = settings.receiver ? 'Número receptor: +' + settings.receiver : 'Número receptor pendente de configuração.';
-      const manager = document.createElement('wa4-senders');
-      manager.printerSettings = settings;
-      manager.canIssue = () => ownsPrinter;
-      manager.issueTicket = issueTicket;
-      manager.addEventListener('wa4-settings', event => {
-        settingsState = {...settingsState, ...event.detail};
-      });
-      senderPane.replaceChildren(manager);
       retentionForm.elements.retention_days.value = settings.retention_days == null ? '' : String(settings.retention_days);
       settingsState = {revision:settings.revision,copies:settings.copies,senders:settings.senders,include_bot_numbers:settings.include_bot_numbers,retention_days:settings.retention_days};
     }
@@ -450,87 +435,12 @@ async function openPrintAgent({queueOnly = false, pending = false, initialPane =
       const next = {...settingsState,retention_days:raw ? Number(raw) : null};
       const saved = await senderSettings(next);
       settingsState = {...settingsState,...saved};
-      senderPane.querySelector('wa4-senders')?.updateRetention(saved, next.revision);
       inform('Prazo de retenção salvo. A limpeza é executada automaticamente pelo serviço.');
       await loadStorage();
     } catch (error) { inform(error.message); }
   };
-  const pairButton = dialog.querySelector('[data-pair]');
-  const disconnectButton = dialog.querySelector('[data-disconnect]');
-  const qrHost = dialog.querySelector('[data-pair-qr]');
-  const connectionChanged = () => window.dispatchEvent(new Event('print-agent-connection-change'));
-  async function requestPairQr(automatic = false) {
-    if(!dialog.open||pairButton.disabled||disconnectButton.disabled)return;
-    pairButton.disabled = true;
-    try {
-      const data = await printAgentApi('pair','POST',{retry_failed: !automatic});
-      if(!dialog.open)return;
-      if (data.connected) {
-        if(pairTimer){clearInterval(pairTimer);pairTimer=null;}
-        qrHost.textContent = 'Número conferido e conectado.';
-        dialog.querySelector('[data-connect]').textContent = 'Sessão conectada ao número receptor.';
-        connectionChanged();
-      } else if (data.failed) {
-        if(pairTimer){clearInterval(pairTimer);pairTimer=null;}
-        qrHost.textContent = 'Falha ao conectar. Clique em Gerar QR para tentar novamente.';
-      } else if (data.qr) {
-        const qr = document.createElement('img');
-        qr.src = 'data:image/png;base64,' + data.qr;
-        qr.alt = 'QR para conectar o número receptor';
-        qr.width = 200;
-        qr.height = 200;
-        qrHost.replaceChildren(document.createTextNode('No telefone receptor, abra WhatsApp → Aparelhos conectados → Conectar um aparelho e escaneie o QR.'), qr);
-        if(pairTimer)clearInterval(pairTimer);
-        pairTimer=setInterval(() => requestPairQr(true),20000);
-      } else {
-        if(!qrHost.querySelector('img'))qrHost.textContent = 'Preparando o WhatsApp. O estado será verificado novamente em alguns segundos.';
-        if(!pairTimer) pairTimer=setInterval(() => requestPairQr(true),4000);
-      }
-    } catch (error) {
-      if(pairTimer){clearInterval(pairTimer);pairTimer=null;}
-      inform(error.message);
-    }
-    finally { pairButton.disabled = false; }
-  }
-  pairButton.onclick = () => requestPairQr();
-  async function disconnectReceiver(){
-    if(!dialog.open||pairButton.disabled||disconnectButton.disabled)return;
-    if(!confirm('Desconectar o WhatsApp 4 deste número? Será necessário parear novamente pelo QR.'))return;
-    if(pairTimer){clearInterval(pairTimer);pairTimer=null;}
-    disconnectButton.disabled=true;
-    try {
-      await printAgentApi('disconnect','POST',{});
-      qrHost.textContent='WhatsApp 4 desconectado. Gere um QR para parear novamente.';
-      dialog.querySelector('[data-connect]').textContent='Sessão desconectada.';
-      connectionChanged();
-    }
-    catch(error){inform(error.message);}
-    finally{disconnectButton.disabled=false;}
-  }
-  disconnectButton.onclick = disconnectReceiver;
-  if(!queueOnly && connectionAction==='pair')void requestPairQr();
-  if(!queueOnly && connectionAction==='disconnect')void disconnectReceiver();
-  const syncButton = dialog.querySelector('[data-sync]');
-  async function syncMessages() {
-    if (!dialog.open || syncButton.disabled) return;
-    syncButton.disabled = true;
-    try {
-      const data = await printAgentApi('sync','POST',{});
-      dialog.querySelector('[data-connect]').textContent = data.ready === false
-        ? 'A coleta aguarda a migration do agente de impressão.'
-        : data.busy ? 'Outro processo já está sincronizando as mensagens.'
-        : data.connected
-        ? `Sessão conectada · ${data.inserted} mensagem(ns) nova(s)${data.failed?' · '+data.failed+' consulta(s) indisponível(is)':''}.`
-        : data.mismatch ? 'Conta pareada diferente do número receptor. Coleta bloqueada.' : 'Sessão atual-04 aguardando conexão no WhatsApp.';
-      if (data.truncated_senders?.length) dialog.querySelector('[data-connect]').textContent += ` Limite de páginas atingido para ${data.truncated_senders.length} remetente(s); a revisão precisa continuar.`;
-      if (data.connected) qrHost.replaceChildren();
-      await listQueue();
-    } catch (error) { inform(error.message); }
-    finally { syncButton.disabled = false; }
-  }
-  syncButton.onclick = syncMessages;
   const queueTimer = setInterval(async()=>{if(dialog.open){try{await listQueue();}catch(_){}}},30000);
-  dialog.addEventListener('close', () => {clearInterval(queueTimer);if(pairTimer)clearInterval(pairTimer);}, {once:true});
+  dialog.addEventListener('close', () => {clearInterval(queueTimer);}, {once:true});
   dialog.querySelector('[data-first]').onclick=()=>listQueue(null).catch(error=>inform(error.message));
   dialog.querySelector('[data-older]').onclick=()=>listQueue(queueRows.at(-1)?.id).catch(error=>inform(error.message));
   search.onsubmit = async event => {
@@ -695,315 +605,6 @@ async function senderSettings(update) {
     throw Error('Lista atualizada em outra janela.');
   return result;
 }
-async function recentSenderTickets(){
-  const queue=await printAgentApi('queue');
-  const rows=queue.filter(t=>t.order_id&&t.message_id&&t.sender).map(t=>{
-    const native=t.payload_snapshot?.native_state;
-    let state='review',reason='Sem confirmação da impressora';
-    if(!t.payment_confirmed)reason='Conferir pagamento';
-    else if(!t.issued_at){state='pending';reason='Sem emissão registrada'}
-    else if(native==='claimed'){state='processing';reason='Coletor sem retorno'}
-    else if(native==='needs_review')reason='Falha no coletor · conferir papel';
-    else if(native==='spooled'){state='sent';reason='Sem confirmação física'}
-    return {id:t.id,sender:t.sender,created_at:t.created_at,message_occurred_at:t.message_occurred_at,
-      issued_at:t.issued_at,order_number:t.order_number,payment_confirmed:t.payment_confirmed,history:t.history,state,reason};
-  });
-  return {rows,limited:true};
-}
-/* Uses the same admin settings as the WhatsApp 4 print queue. */
-(() => {
-  const endpoint = '/api/print-agent/settings';
-  const digits = value => value.replace(/\D/g, '');
-  const format = number => {
-    const match = /^55(\d{2})(\d{4,5})(\d{4})$/.exec(number);
-    return match ? '+55 (' + match[1] + ') ' + match[2] + '-' + match[3] : '+' + number;
-  };
-
-  class SenderManager extends HTMLElement {
-    connectedCallback() {
-      const embedded = Boolean(this.printerSettings?.revision);
-      const isAdmin = () => embedded ? this.isConnected : window.panelAuth?.user?.login_mode === 'admin';
-      if (!isAdmin() || this.shadowRoot) return;
-      const settingsApi = body => embedded
-        ? senderSettings(body)
-        : api(endpoint, body ? {method:'PUT', body:JSON.stringify(body)} : {cache:'no-store'});
-      const root = this.attachShadow({mode: 'open'});
-      root.innerHTML = `<style>
-:host{display:block;grid-column:1/-1;min-width:0;max-width:100%;overflow:auto;color:#212b37;font:14px/1.4 "Segoe UI",sans-serif}
-*{box-sizing:border-box}section{background:#fff;border:1px solid #aeb6bf;border-radius:6px;box-shadow:0 1px 3px #0001;overflow:hidden}
-header,form,.row,.tools,.rule{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-header,.tools,.rule,form,footer{padding:10px 14px}
-header,.row,.rule{border-bottom:1px solid #dae0e6}header{background:linear-gradient(#fff,#eff2f5)}
-h2{font-size:18px;margin:0;flex:1 1 200px}p{margin:0}label,strong{font-weight:600}
-button,input{background:white;border:1px solid #abb5bf;border-radius:4px;color:inherit;font:inherit;min-height:34px;padding:5px 11px}
-button{cursor:pointer;font-weight:600;background:linear-gradient(white,#eef1f4)}
-button:hover{border-color:#365a71;background:#eaf2fa}button:disabled{opacity:.55;cursor:wait}
-input{box-shadow:inset 0 2px 3px #16284012;min-width:0;width:100%}
-:focus-visible{outline:3px solid #3477b8;outline-offset:1px}
-#action{background:#235777;border-color:#235777;color:#fff}#action:hover{background:#143e58}
-#count{color:#254963;background:#e2edf5;border-radius:15px;padding:3px 10px;font-weight:600}
-.rule{background:#f7fafc;cursor:pointer}.rule input{width:18px;height:18px;min-height:0;accent-color:#235777}
-small{display:block;font-size:13px;font-weight:400;color:#526070}
-form{align-items:end;padding-bottom:6px}form label,.tools label{flex:1 1 220px}form input{margin-top:4px}
-.tools{justify-content:space-between;background:#f0f3f6;border-block:1px solid #d5dde4;padding-block:6px}
-.tools input{width:min(100%,260px)}.row{padding:6px 14px}.row strong{flex:1 1 162px;font-variant-numeric:tabular-nums}
-.row:last-child{border:0}.row:hover{background:#f7fafc}.remove{color:#9f2e35}
-:host([hidden]){display:none}.rule span{flex:1 1 190px}
-#list{max-height:clamp(145px,32vh,360px);overflow:auto}.empty{text-align:center;padding:20px;color:#556578}
-#notice{padding:3px 14px 9px;font-size:13px;color:#16614d}#notice.error{color:#a21d29;font-weight:600}
-footer{border-top:1px solid #dbe2e8;color:#53606c;font-size:13px}
-[hidden]{display:none!important}#orders{color:#164e70;border-color:#85adc2}
-.filters,#summary,.ticket{display:grid;gap:10px;align-items:center;padding:10px 14px}
-.filters{grid-template-columns:1.2fr 1fr .65fr;background:#f6f8fa}.filters label{min-width:0}
-select{display:block;width:100%;font:inherit;padding:7px;border:1px solid #a9b9c6;border-radius:4px;background:white}
-#summary{grid-template-columns:repeat(3,1fr);font-weight:600;color:#294861}
-#summary span{padding:8px 12px;background:#ebf3f8;border-radius:5px}#summary span:nth-child(2){background:#fff0d8;color:#864600}
-#summary span:last-child{background:#e1f5ed;color:#11634c}
-#receipts{max-height:34vh;overflow:auto}.ticket{grid-template-columns:1.25fr 1fr auto;border-top:1px solid #dde4e8}
-.ticket small{font-variant-numeric:tabular-nums}.ticket button{color:#164865;background:#f4f9fc}
-.ticket details{grid-column:1/-1}.ticket summary{cursor:pointer;color:#275575;font-size:13px}
-#ledgerNote{padding:0 14px 8px;color:#495b68;font-size:13px}
-@media(max-width:620px){.filters,.ticket{grid-template-columns:1fr}#summary{gap:4px;padding:6px}#summary span{padding:6px;font-size:12px}}
-</style>
-<section aria-label="Gerenciador de remetentes">
-<header><h2>Remetentes autorizados</h2><button id="orders" type="button">Pedidos por número</button><button type="button" id="reload">Atualizar</button></header>
-<div id="manage"><label class="rule"><input id="include" type="checkbox"><span>Autorizar os canais 1, 2 e 3<small>Inclui as linhas conectadas na recepção de pedidos. A impressão depende do computador coletor.</small></span></label>
-<form><label><span id="label">Adicionar telefone</span><input id="phone" type="tel" autocomplete="off" maxlength="28" placeholder="DDD + número ou +código do país" inputmode="tel" aria-describedby="notice" required></label><button id="action" type="submit">Autorizar número</button><button type="button" id="cancel" hidden>Cancelar</button></form>
-<p id="notice" role="status" aria-live="polite"></p>
-<div class="tools"><label for="search">Lista manual &nbsp; <span id="count"></span></label><input type="search" id="search" aria-label="Buscar por número" placeholder="Buscar por número" autocomplete="off"></div>
-<div id="list"></div>
-<footer>Brasil: informe DDD e telefone. Para outro país, comece com +. Salvar não ativa o coletor.</footer></div>
-<div id="ledger" hidden>
-<div class="filters"><label>Remetente<select id="who"></select></label><label>Situação<select id="which"><option value="">Todas</option><option value="pending">Não enviados</option><option value="review">Conferir saída</option><option value="sent">Aceitos pela fila</option><option value="processing">Em envio</option></select></label><label>Pedido<input type="search" id="find" placeholder="Número"></label></div>
-<div id="summary"></div><div id="ledgerNote" role="status"></div><div id="receipts"></div>
-<footer>O aceite da fila de impressão não comprova saída em papel. Confira o equipamento antes de repetir. A reimpressão não altera o estoque.</footer>
-</div>
-</section>`;
-      const $ = selector => root.querySelector(selector);
-      const editor = $('form'), phone = $('#phone'), search = $('#search'), include = $('#include');
-      const count = $('#count'), list = $('#list'), notice = $('#notice');
-      let saved, editing = null, busy = false;
-      const syncSettings = () => this.dispatchEvent(new CustomEvent('wa4-settings', {detail: saved}));
-      this.updateRetention = (result, previous) => {
-        if (saved?.revision === previous) saved = {...saved, ...result};
-      };
-      const message = (value, error = false) => {
-        notice.textContent = value;
-        notice.classList.toggle('error', error);
-      };
-      function reset() {
-        editing = null;
-        phone.value = '';
-        $('#action').textContent = 'Autorizar número';
-        $('#label').textContent = 'Adicionar telefone';
-        $('#cancel').hidden = true;
-      }
-      function paint() {
-        const numbers = saved?.senders || [];
-        count.textContent = numbers.length + ' de 30';
-        include.checked = saved?.include_bot_numbers === true;
-        const visible = numbers.filter(n => n.includes(digits(search.value)));
-        list.replaceChildren();
-        if (!visible.length) {
-          const empty = document.createElement('p');
-          empty.className = 'empty';
-          empty.textContent = !saved ? 'Lista indisponível' : numbers.length ? 'Nenhum número encontrado.' : 'Nenhum remetente adicional cadastrado.';
-          list.append(empty);
-        }
-        for (const n of visible) {
-          const row = document.createElement('div');
-          row.className = 'row';
-          const name = document.createElement('strong');
-          name.textContent = format(n);
-          row.append(name);
-          for (const label of ['Pedidos','Editar','Remover']) {
-            const button = document.createElement('button');
-            button.type = 'button';
-            button.textContent = label;
-            button.setAttribute('aria-label', label + ' ' + format(n));
-            button.className = label === 'Remover' ? 'remove' : '';
-            button.onclick = () => {
-              if (busy) return;
-              if (label === 'Pedidos') return showOrders(n);
-              if (label === 'Editar') {
-                editing = n;
-                phone.value = format(n);
-                $('#action').textContent = 'Salvar alteração';
-                $('#label').textContent = 'Editar remetente';
-                include.disabled = true;
-                $('#cancel').hidden = false;
-                message('Altere o número e salve.');
-                phone.focus();
-                phone.select();
-              } else if (confirm('Remover ' + format(n) + ' da lista manual? Se for uma linha dos canais 1, 2 ou 3, a autorização dos canais continua valendo.')) {
-                save(numbers.filter(x => x !== n), saved.include_bot_numbers, 'Remetente removido.');
-              }
-            };
-            row.append(button);
-          }
-          list.append(row);
-        }
-        lock(busy);
-      }
-      function lock(value) {
-        busy = value;
-        root.querySelectorAll('#manage input,#manage button,header button').forEach(control => {
-          control.disabled = value || (!saved && control.id !== 'reload');
-        });
-        $('#reload').disabled = value;
-        $('#include').disabled = value || !saved || editing !== null || !!phone.value;
-      }
-      const ledger=$('#ledger'), who=$('#who'), which=$('#which'), find=$('#find');
-      let tickets=[], requestId=0;
-      const element=(tag,content)=>{const el=document.createElement(tag);el.textContent=content;return el};
-      const date=value=>value?new Date(value).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',timeZone:'America/Sao_Paulo'}):'';
-      const states={pending:'Não enviado',review:'Conferir saída',sent:'Aceito pela fila',processing:'Em envio'};
-      const labels={coupon_reprinted:'Reimpressão solicitada',coupon_print_authorized:'Envio autorizado',print_dialog_closed:'Janela fechada',coupon_prepared:'Cupom preparado',order_linked:'Pedido vinculado',physical_output_manually_confirmed:'Conferência manual'};
-      function renderOrders(){
-        const group=tickets.filter(t=>!who.value||t.sender===who.value);
-        const total=(n,s)=>n+' '+s+(n===1?'':'s');
-        $('#summary').replaceChildren(...[total(group.length,'pedido'),total(group.filter(t=>t.state==='pending').length,'não enviado'),total(group.filter(t=>t.state==='sent').length,'aceito')].map(x=>element('span',x)));
-        const rows=group.filter(t=>(!which.value||which.value===t.state)&&String(t.order_number).includes(find.value.trim().replace(/^#/,'')));
-        const list=$('#receipts');list.replaceChildren();
-        if(!rows.length)list.append(element('div','Nenhum pedido neste filtro.'));
-        for(const t of rows){
-          const row=element('div','');row.className='ticket';
-          const title=element('div','');title.append(element('strong','Pedido #'+t.order_number),element('small',format(t.sender)+' · '+date(t.message_occurred_at||t.created_at)));
-          const info=element('div','');info.append(element('strong',states[t.state]),element('small',t.reason));
-          const action=element('button',t.issued_at?'Reimprimir':'Imprimir');action.type='button';
-          action.disabled=!t.payment_confirmed||t.state==='processing'||!this.canIssue?.();
-          if(action.disabled)action.title='Use o coletor ativo com pagamento registrado e sem envio em andamento.';
-          action.onclick=async()=>{
-            if(!confirm((t.issued_at?'Já conferiu a saída anterior? Reimprimir':'Confira se o cupom já saiu. Enviar')+' duas vias do pedido #'+t.order_number+'?'))return;
-            action.disabled=true;
-            try{const msg=await this.issueTicket(t.id,action);await showOrders(who.value,true);$('#ledgerNote').textContent=msg}
-            catch(error){$('#ledgerNote').textContent=error.message}
-            finally{action.disabled=false}
-          };
-          row.append(title,info,action);
-          const events=(t.history||[]).filter(h=>labels[h.event_type]);
-          if(events.length){
-            const more=element('details','');more.append(element('summary','Histórico recente'));
-            for(const h of events)more.append(element('small',date(h.created_at)+' · '+labels[h.event_type]));
-            row.append(more);
-          }
-          list.append(row);
-        }
-      }
-      const draw=renderOrders.bind(this);
-      async function showOrders(number='',keep=false){
-        const serial=++requestId;
-        if(!keep){which.value='';find.value=''}
-        $('#manage').hidden=true;ledger.hidden=false;$('#orders').textContent='Voltar aos remetentes';
-        $('h2').textContent='Pedidos por número';
-        $('#ledgerNote').textContent='Consultando pedidos…';$('#receipts').replaceChildren();$('#summary').replaceChildren();
-        try{
-          const result=await (embedded?recentSenderTickets():api('/api/print-agent/sender-orders',{cache:'no-store'}));
-          if(serial!==requestId)return;
-          tickets=result.rows;
-          who.replaceChildren(new Option('Todos os números',''));
-          const numbers=new Set([...saved.senders,...tickets.map(t=>t.sender)]);
-          for(const n of [...numbers].sort())who.add(new Option(format(n),n));
-          who.value=numbers.has(number)?number:'';
-          $('#ledgerNote').textContent=(result.limited?'Recorte de até 60 registros da fila, com prioridade para pendências. ':'')+(thisManager.canIssue?.()?'Horários de São Paulo.':'Consulta disponível. Para imprimir, use o computador coletor ativo.');
-          draw();
-        }catch(error){if(serial===requestId)$('#ledgerNote').textContent='Não foi possível consultar os pedidos. Use Atualizar.'}
-      }
-      const thisManager=this;
-      who.onchange=which.onchange=find.oninput=draw;
-      $('#orders').onclick=()=>{
-        if(!ledger.hidden){
-          requestId++;ledger.hidden=true;$('#manage').hidden=false;
-          $('h2').textContent='Remetentes autorizados';$('#orders').textContent='Pedidos por número';return;
-        }
-        showOrders();
-      };
-      const load = async () => {
-        lock(true);
-        message('Carregando remetentes…');
-        try {
-          if (!isAdmin()) throw Error();
-          const data = this.printerSettings || await settingsApi();
-          this.printerSettings = null;
-          if (!isAdmin() || !Array.isArray(data.senders) || !data.revision) throw Error();
-          saved = data;
-          syncSettings();
-          reset();
-          search.value = '';
-          message('As alterações valem para todos os acessos ao WhatsApp 4.');
-        } catch {
-          saved = null;
-          message('Não foi possível carregar a lista. Confira o acesso de administrador e a versão do painel.', true);
-        } finally {
-          lock(false);
-          paint();
-        }
-      }
-      const save = async (senders, automatic, success) => {
-        if (busy || !saved || !isAdmin()) return;
-        lock(true);
-        message('Salvando…');
-        try {
-          const body = {senders, include_bot_numbers: automatic, revision: saved.revision,
-            retention_days: saved.retention_days, copies: saved.copies};
-          const result = await settingsApi(body);
-          if (!result.revision || !Array.isArray(result.senders) || !isAdmin()) throw Error();
-          saved = {...saved, ...result};
-          syncSettings();
-          reset();
-          search.value = '';
-          message(success);
-        } catch (error) {
-          message(error.message?.includes('atualizada') ? 'Lista atualizada em outra janela. Clique em Atualizar antes de tentar novamente.' : 'Não foi possível confirmar a gravação. Atualize a lista e confira o número.', true);
-        } finally {
-          lock(false);
-          paint();
-        }
-      }
-      editor.onsubmit = event => {
-        event.preventDefault();
-        if (!saved || busy) return;
-        const raw = phone.value.trim(), local = digits(raw);
-        const n = !raw.startsWith('+') && [10,11].includes(local.length) ? '55'+local : local;
-        const invalid = reason => {message(reason, true); phone.focus();};
-        if ((!raw.startsWith('+') && !n.startsWith('55')) || !/^\+?[0-9() .-]+$/.test(raw) || !/^[1-9]\d{9,14}$/.test(n) ||
-            (n.startsWith('55') && !/^55[1-9]\d(?:9\d{8}|[2-5]\d{7})$/.test(n))) {
-          return invalid('Informe o código do país, DDD e número completo. Exemplo de formato +55 (DD) 9XXXX-XXXX.');
-        }
-        if (n === saved.receiver) return invalid('Este é o número receptor do WhatsApp 4.');
-        if (n === editing) return invalid('O número não mudou.');
-        if (saved.senders.includes(n)) return invalid('Este número já está cadastrado.');
-        if (editing === null && saved.senders.length >= 30) return invalid('Limite de 30 números. Edite ou remova um remetente.');
-        const next = editing === null ? [...saved.senders, n] : saved.senders.map(x => x === editing ? n : x);
-        if (!confirm(editing === null ? 'Autorizar ' + format(n) + ' a enviar pedidos ao WhatsApp 4?' :
-          'Substituir ' + format(editing) + ' por ' + format(n) + ' na lista manual?')) return;
-        save(next, saved.include_bot_numbers, editing === null ? 'Remetente adicionado.' : 'Remetente atualizado.');
-      };
-      include.onchange = () => {
-        const next = include.checked;
-        include.checked = saved.include_bot_numbers;
-        if (confirm((next ? 'Incluir' : 'Deixar de incluir') + ' os canais 1, 2 e 3 na recepção de pedidos? A lista manual será mantida.')) {
-          save(saved.senders, next, 'Regra das linhas automáticas atualizada.');
-        }
-      };
-      phone.oninput = () => {
-        lock(busy);
-        const raw=phone.value.trim(), value=digits(raw);
-        const n=!raw.startsWith('+') && [10,11].includes(value.length)?'55'+value:value;
-        const duplicate=saved?.senders.includes(n) && n!==editing;
-        message(duplicate?'Número já cadastrado. Use a busca para editar.':raw?'Confira o remetente: '+format(n):'',duplicate);
-      };
-      search.oninput = paint;
-      $('#cancel').onclick = () => {reset(); lock(false); message('Edição cancelada.'); phone.focus();};
-      $('#reload').onclick = () => {
-        if (!ledger.hidden) return showOrders(who.value,true);
-        if (!phone.value || confirm('Descartar o número em edição e atualizar a lista?')) load();
-      };
-      load();
-    }
-  }
-  if (!customElements.get('wa4-senders')) customElements.define('wa4-senders', SenderManager);
-})();
 // Keep the collected-order queue reachable from Pedidos / Lista de pedidos.
 if (window === window.top) {
   const ensureWhatsAppQueueShortcut = () => {

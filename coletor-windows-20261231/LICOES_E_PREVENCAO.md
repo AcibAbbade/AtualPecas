@@ -1,7 +1,7 @@
 # Lições, prevenção e checklist anti-regressão — Coletor Windows / Cupom
 
 **Data:** 31/12/2026  
-**Versão final do agente:** `20261231.11`  
+**Versão final do agente:** `20261231.12`  
 **Escopo:** agente Windows (PowerShell) + endpoints nativos do painel + layout/codificação do cupom.
 
 > Este documento existe para que os problemas encontrados em 31/12/2026 **nunca mais aconteçam**.
@@ -33,8 +33,8 @@ A acentuação errada (`Balcão`/`ã`) pode ter **duas causas independentes**. A
 3. **Vetor de teste conhecido (pedido 183 / `cupom_issue_payload.json`):**
    - Antes do CP860/centralização: 1367 bytes, SHA-256 `9f83b64ecd3b5ae9f2deacf3c352d7344b1f6ded8f933c5e55f84139a877d11f`.
    - Depois do CP860 (v20261231.6/7): 1373 bytes, SHA-256 `687789ee1fbfa64732661947f703f000375657b0133a22e074b79c4321f564fd`.
-   - Depois do cabeçalho centralizado por hardware (v20261231.11): 1337 bytes, SHA-256 `f0bb87bc892c2cab37e71a83669c1ab5e66996bc3b1e1a84a58674997ac8854a` (v20261231.8); **v20261231.11:** 1349 bytes, SHA-256 `d9ce418e56b332863f8b1213706ae6119c9a178f391f21548e394dca6a772fa0`.
-   - **v20261231.11 (sem `ESC a`; cabeçalho centralizado por espaços):** **1365 bytes**, SHA-256 `d5758dce4b37b560ec73d5064fbeba27cf8c04b35f40c90f790395ae7be52ae1`.
+   - Depois do cabeçalho centralizado por hardware (v20261231.12): 1337 bytes, SHA-256 `f0bb87bc892c2cab37e71a83669c1ab5e66996bc3b1e1a84a58674997ac8854a` (v20261231.8); **v20261231.12:** 1349 bytes, SHA-256 `d9ce418e56b332863f8b1213706ae6119c9a178f391f21548e394dca6a772fa0`.
+   - **v20261231.12 (sem `ESC a`; cabeçalho centralizado por espaços):** **1365 bytes**, SHA-256 `d5758dce4b37b560ec73d5064fbeba27cf8c04b35f40c90f790395ae7be52ae1`.
    - O binário NÃO deve conter `1B 61` (`ESC a`); deve conter `1B 74 04` no início de cada via, título `"     ATUAL PECAS\n"` em 2x2 seguido de `\n` (linha em branco) e nome do cliente em CP860 (`Balcão` com `0x84`). Renderizador validado byte a byte contra o Python (`agent_readonly.py`).
 
 ## 3. Impressão robusta no Windows (o que já causou falha)
@@ -51,7 +51,7 @@ A acentuação errada (`Balcão`/`ã`) pode ter **duas causas independentes**. A
 ## 4. Layout oficial do cupom (não alterar sem atualizar `PADRAO_CUPOM_OFICIAL.md`)
 - Bematech MP-4200 TH, 80 mm, 2 vias (VIA CLIENTE / VIA LOJA), corte parcial entre vias e corte total no fim.
 - Início: `GS F9 20 31` + `ESC @` (modo ESC/POS).
-- Título **ATUAL PECAS**: Font A, negrito, 2x2, centralizado por **5 espaços** (11 chars + 10 espaços = 21 colunas 2x2), seguido de **uma linha em branco** antes do endereço (v20261231.11).
+- Título **ATUAL PECAS**: Font A, negrito, 2x2, centralizado por **5 espaços** (11 chars + 10 espaços = 21 colunas 2x2), seguido de **uma linha em branco** antes do endereço (v20261231.12).
 - **Cabeçalho centralizado por espaços:** endereço (2 linhas), VIA, faixa de teste e PEDIDO em 42 colunas; corpo à esquerda com 2 espaços de margem.
 - **NUNCA usar `ESC a` (1B 61) neste firmware/impressora:** gerou dois caracteres/quadradinhos impressos abaixo do título. Centralizar sempre por espaços.
 - Corpo: Font A normal, 40 colunas + 2 de margem esquerda = 42; valores à direita na mesma linha do item; sem contadores; sem texto promocional; 3 linhas antes de cada corte.

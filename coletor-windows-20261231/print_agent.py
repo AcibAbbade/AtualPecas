@@ -30,7 +30,7 @@ from . import windows_collector as win
 router = APIRouter(prefix="/api/print-agent")
 logger = logging.getLogger(__name__)
 SESSION = "atual-04"
-AGENT_VERSION = "20261231.11"
+AGENT_VERSION = "20261231.12"
 RECEIVER_HOST = "waha"
 SETTING = "print_agent_settings"
 RECEIVER_SETTING = "print_agent_receiver"
@@ -96,9 +96,8 @@ def _test_senders():
         return {}
     if not isinstance(values, dict) or len(values) > 30:
         return {}
-    return {n: t for n, t in values.items() if phone_number(n) == n
-            or n in (5512988974666, 12988974666)
-            and type(t) is int and 0 < t < 4102444800}
+    return {n: t for n, t in values.items()
+            if phone_number(n) == n and type(t) is int and 0 < t < 4102444800}
 
 
 def load_settings(cur):
@@ -1473,8 +1472,9 @@ def pending_summary(request: Request):
     with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
         return cur.execute(f"""SELECT id,{_WA4_REASON} AS wa4_review,count(*) OVER () AS total
             FROM print_agent_queue WHERE order_id IS NULL AND message_id IS NOT NULL
-            AND wa4_review IS DISTINCT FROM %s AND {_WA4_REASON} IS NOT NULL
-            ORDER BY id DESC LIMIT 5""", (_TEST_REVIEW,)).fetchall()
+            AND wa4_review IS DISTINCT FROM %s AND wa4_review IS DISTINCT FROM %s
+            AND {_WA4_REASON} IS NOT NULL
+            ORDER BY id DESC LIMIT 5""", (_TEST_REVIEW, _DUPLICATE_REVIEW)).fetchall()
 
 
 @router.get("/queue")
@@ -1509,10 +1509,11 @@ def queue(wa4: bool = False, before: int | None = None, pending: bool = False, t
                      WHERE queue_id=q.id ORDER BY created_at DESC LIMIT 5) h),'[]'::jsonb) AS history
            FROM (SELECT src.*, {_WA4_REASON} AS review_reason FROM print_agent_queue src) q LEFT JOIN customer_orders o ON o.id=q.order_id
            LEFT JOIN customer_order_checkouts checkout ON checkout.order_id=o.id
-           WHERE q.wa4_review IS DISTINCT FROM %s AND (NOT %s OR q.message_id IS NOT NULL)
+           WHERE q.wa4_review IS DISTINCT FROM %s AND q.wa4_review IS DISTINCT FROM %s
+             AND (NOT %s OR q.message_id IS NOT NULL)
              AND (NOT %s OR (q.order_id IS NULL AND q.review_reason IS NOT NULL AND q.message_id IS NOT NULL)) AND (%s::bigint IS NULL OR q.id < %s)
            ORDER BY CASE WHEN %s THEN false ELSE q.issued_at IS NOT NULL END, q.id DESC
-           LIMIT 60""", (_TEST_REVIEW, wa4, pending, before if wa4 else None, before if wa4 else None, wa4)).fetchall()
+           LIMIT 60""", (_TEST_REVIEW, _DUPLICATE_REVIEW, wa4, pending, before if wa4 else None, before if wa4 else None, wa4)).fetchall()
         for row in rows:
             # A chave binária de deduplicação é interna e não pertence ao JSON da fila.
             row.pop("wa4_key_hash", None)

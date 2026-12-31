@@ -51,9 +51,15 @@
 - No painel (Ctrl+F5 → Agente de impressão → Pedidos e cupons), o pedido 193 mostra **Cancelar teste (estornar estoque)**; ao cancelar, o estoque volta (produtos com saldo restaurados e o de saldo -1 volta a 0), pedido/itens ficam `cancelado`, `stock_reversed=true`, snapshot `cancelled`.
 
 
-## Repetição de testes, parser e velocidade (v20261231.11 — 31/12/2026)
+## Repetição de testes, parser e velocidade (v20261231.12 — 31/12/2026)
 - Para o **admin 666**, a proteção de “lista repetida” é ignorada (`_guard_list allow_repeat=True`): cada nova mensagem (novo `message_id`) do mesmo pedido gera um novo pedido/estoque, cancelável individualmente. Para vendedoras normais a proteção de duplicidade continua ativa.
 - Parser aceita cabeçalhos variantes com `... do CLIENTE recebido e organizado:` e linha `Pedido` isolada antes do cabeçalho; a conferência de catálogo aceita `availability_label` maiúsculo/minúsculo (`DISPONÍVEL`/`Disponível`) e `NULL`.
 - Mensagens reais processadas no teste: **pedido 193** (id 131) e **pedido 194** (id 134, reenvio idêntico permitido para admin), ambos `admin_test=true`, `paid_print_stock_applied=true`, cupom em 2 vias `spooled`; ids 127/129/130 marcadas como duplicata; id 124 ficou como treino antigo.
-- **Velocidade:** `orders_only_loop` do painel passou a dormir 0,5 s quando conectado; agente Windows v20261231.11 faz polling rápido de `/native/next` (~0,4 s) enquanto é o coletor ativo (inventário a cada ~1,5–2 s) e reduz a espera pós-escrita serial para 0,5 s. Resultado esperado: detecção da mensagem + impressão em poucos segundos, sem intervenção.
+- **Velocidade:** `orders_only_loop` do painel passou a dormir 0,5 s quando conectado; agente Windows v20261231.12 faz polling rápido de `/native/next` (~0,4 s) enquanto é o coletor ativo (inventário a cada ~1,5–2 s) e reduz a espera pós-escrita serial para 0,5 s. Resultado esperado: detecção da mensagem + impressão em poucos segundos, sem intervenção.
 - Estoque após 193 e 194 (não cancelados): Tela Motorola Moto E13 15→13, Tela Samsung A21s 13→11, Cabo USB tipo C 3M 0→-2; cada cancelamento devolve as quantidades do respectivo pedido (15/13/0 ao cancelar ambos).
+
+
+## Fechamento da auditoria (v20261231.12)
+- Pedido **195** (id 135, Eduardo Teodoro, R$ 125,00) foi recebido automaticamente do 666, criado como pago/admin_test, com baixa de estoque e cupom impresso em 2 vias; registro do pedido → `native_print_spooled` em ~2,6 s.
+- Aba WhatsApp 4 removida da tela de configurações; fila mostra status do coletor automático; duplicatas de teste não aparecem mais na fila/pendências; `_test_senders` corrigido; agente v20261231.12 ignora erros transitórios 502/503/504 no diagnóstico.
+- Ver `AUDITORIA_COLETOR_WA4_20261231.md`.

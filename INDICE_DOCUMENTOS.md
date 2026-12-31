@@ -11,6 +11,7 @@
 | `RECUPERACAO_DESASTRES_IMPRESSAO_WINDOWS.md` | **Runbook mestre de recuperação de desastres**: arquitetura, arquivos, token, banco, agente, cupom, cenários de desastre, rollback e testes |
 | `REGRA_WA4_PAGO_ESTOQUE.md` | Regra de negócio: mensagem de vendedora autorizada no WhatsApp 4 = pagamento recebido, baixa de estoque automática, cupom pronto; trigger e backup/teste |
 | `REGRA_ADMIN_TESTES_666.md` | Número admin de testes final 666 (`5512988974666`): pedido real pago + estoque + cupom e botão de cancelar teste com estorno de estoque |
+| `AUDITORIA_COLETOR_WA4_20261231.md` | Auditoria do coletor WA4: remoção da aba WhatsApp 4, status automático na fila, falhas encontradas/corrigidas, testes e evidências (v20261231.12) |
 | `coletor-windows-20261231/MANIFEST_SHA256.txt` | Manifesto SHA-256 dos fontes/documentos para conferência na recuperação |
 | `MEMORIA_ATUALPECAS_20261231.md` | Memória consolidada do projeto em 31/12/2026 (ambiente, bot, impressão, pendências) |
 | `ESPEC_CUPOM_LAYOUT.md` | Especificação resumida do layout do cupom (histórico) |

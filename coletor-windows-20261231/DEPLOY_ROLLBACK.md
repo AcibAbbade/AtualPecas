@@ -1,4 +1,4 @@
-# Coletor Windows — Deploy, operação e rollback (v20261231.11)
+# Coletor Windows — Deploy, operação e rollback (v20261231.12)
 
 ## Arquitetura
 - Agente PowerShell instalado em cada PC Windows candidato em `%LOCALAPPDATA%\AtualPecas\Agente` (agente.ps1, config.json, station.txt).
@@ -61,7 +61,7 @@ Cópias versionadas neste diretório: `print_agent.py`, `windows_collector.py`, 
   - via **COM3 serial** (Bematech MP-4200 TH, 115200 8N1);
   - via **impressora padrão do Windows** (`MP-4200 TH`, porta `Bematech_COM3:`) — botão/estado `mode=default`.
 - Após cada teste, banco restaurado (metadata do pedido 183, fila id=3, eventos > 175, audit events nativos) e conferido; seleção/cadastro do coletor preservados.
-- Auto-atualização testada de `.2 → .3 → .4 → .5 → .6 → .7 → .8 → .9 → .10 → .11` sem ação no notebook.
+- Auto-atualização testada de `.2 → .3 → .4 → .5 → .6 → .7 → .8 → .9 → .10 → .11 → .12` sem ação no notebook.
 - Observação: após o Windows instalar o driver Bematech (`bematech-usbcom`), foi necessário um ciclo de energia/reconexão USB uma vez para o dispositivo voltar a responder; o agente tem fallback COM ↔ fila do Windows e diagnóstico no painel.
 
 ## Diagnóstico exibido no painel
@@ -75,7 +75,7 @@ Cópias versionadas neste diretório: `print_agent.py`, `windows_collector.py`, 
 - Ver checklist completo em `LICOES_E_PREVENCAO.md`.
 
 
-## Cabeçalho centralizado (v20261231.11)
-- Título usa 5 espaços em 2x2 + linha em branco (v20261231.11); endereço, VIA, faixa de teste e PEDIDO centralizados por espaços em 42 colunas; corpo à esquerda com margem de 2 espaços. **Não usar `ESC a`** (gerou dois quadradinhos nesta MP-4200 TH).
+## Cabeçalho centralizado (v20261231.12)
+- Título usa 5 espaços em 2x2 + linha em branco (v20261231.12); endereço, VIA, faixa de teste e PEDIDO centralizados por espaços em 42 colunas; corpo à esquerda com margem de 2 espaços. **Não usar `ESC a`** (gerou dois quadradinhos nesta MP-4200 TH).
 - Vetor de teste do pedido 183: 1337 bytes, SHA-256 `f0bb87bc892c2cab37e71a83669c1ab5e66996bc3b1e1a84a58674997ac8854a`.
-- Auto-atualização completa validada: `.2 → .3 → .4 → .5 → .6 → .7 → .8 → .9 → .10 → .11`.
+- Auto-atualização completa validada: `.2 → .3 → .4 → .5 → .6 → .7 → .8 → .9 → .10 → .11 → .12`.

@@ -11,7 +11,7 @@ if ($ResultFile) { try { [IO.File]::WriteAllText($ResultFile, 'INICIADO') } catc
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$script:AgentVersion = '20261231.11'
+$script:AgentVersion = '20261231.12'
 $script:ScriptPath = $PSCommandPath
 if (-not $script:ScriptPath) { $script:ScriptPath = $MyInvocation.MyCommand.Path }
 if (-not $script:ScriptPath) { $script:ScriptPath = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Definition) 'agente.ps1' }
@@ -747,7 +747,7 @@ while ($true) {
           $job = ApiCall 'POST' ('/api/print-agent/native/next' + $q) $null
         } catch {
           $msg = [string]$_.Exception.Message
-          if ($msg -notmatch '^HTTP 409:') { SetDiagnostic ('Falha ao consultar fila: ' + $msg) }
+          if ($msg -notmatch '^HTTP (409|502|503|504):') { SetDiagnostic ('Falha ao consultar fila: ' + $msg) }
           $stopFast = $true
         }
         if ($job -and $job.queue_id) {
