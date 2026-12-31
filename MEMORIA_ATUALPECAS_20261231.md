@@ -4,7 +4,8 @@
 - **Servidor de todos os sistemas:** `wyse1` (192.168.0.152) — Dell Wyse 5070 Thin Client, Ubuntu 22.04.5, 29 GiB RAM — hospeda 36 containers de várias stacks (Atual Peças, Servmil, Ponto7, Abbade, Logcol, Portainer). **NÃO está fisicamente na loja** (rede diferente).
 - **Atual Peças (stack):** `atual-pecas-basic` — containers: `bot-api`, `panel-primary`, `bd`, `redis`, `bot-router`, `ingress-primary`, `admin-primary`, `log-exporter`, `filtro-eventos-corte`, `cloudflared`; WAHA `atual-waha-webjs-canais` (4 sessões).
 - **PC atual do agente/proprietário:** Ubuntu `master-A320` (192.168.0.100) com a **impressora Bematech MP-4200 TH USB** conectada (`/dev/ttyACM0`, 115200 8N1; CUPS `Bematech4200` bloqueado por AppArmor).
-- **PC da loja:** Windows 10 (futuro app de impressão). Loja acessa o sistema via túnel `https://atual.cloudhoster.app/painel-operacional/` (LAN remota não acessível).
+- **PC da loja:** Windows 10 (app de impressão). Loja acessa o sistema via túnel `https://atual.cloudhoster.app/painel-operacional/` (LAN remota não acessível).
+- **Decisão de continuidade (31/12/2026):** o proprietário pretende continuar no PC Windows, conectando a Bematech MP-4200 TH fisicamente nesse host; aguardando aviso de "pronto" para retomar. Até lá, nenhuma alteração será feita.
 - **Acesso:** SSH `master@192.168.0.152` com chave `~/.ssh/ssh-key-wyse-152`; painel LAN `http://192.168.0.152:8089/painel-operacional/`; login admin `SILVANA/SILVANA` (portal admin também).
 
 ## Bot / WhatsApp
