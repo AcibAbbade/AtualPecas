@@ -19,6 +19,7 @@
 | `BOT_FECHAMENTO_ANO_NOVO_20270101.md` | Correção do aviso de fechamento do bot no Ano Novo: usa a mensagem promocional original (fechado 1º e 2 de janeiro; retorno 4 de janeiro em horário normal), configuração de fechamentos programados, testes nas 3 sessões e rollback |
 | `MENSAGENS_PROGRAMADAS_PAINEL_20270101.md` | Menu Mensagens programadas em Configurações → Atendimento Automático, datas/horários em Brasília, salvar/programar/pausar, entrega automática de campanhas restaurada no bot-api, verificação do histórico de almoço/sábado e rollback |
 | `FICHA_CLIENTE_E_MODO_SOMENTE_IMPRESSAO_20270101.md` | Ficha/edição do cliente a partir do pedido (reconhecimento futuro) e chave reversível Assistente de coleta / somente impressão do WhatsApp 4, com testes e rollback |
+| `WA4_ASSISTENTE_FASE1_20270101.md` | Fase 1 do assistente de coleta do WhatsApp 4: verificação de cliente por nome/comercial/telefone/aliases, cliente técnico oculto, confirmação/telefone uma única vez, opção 1, outbox persistente, mesclagem manual de clientes com auditoria/rollback, testes e rollback |
 | `coletor-windows-20261231/MANIFEST_SHA256.txt` | Manifesto SHA-256 dos fontes/documentos para conferência na recuperação |
 | `MEMORIA_ATUALPECAS_20261231.md` | Memória consolidada do projeto em 31/12/2026 (ambiente, bot, impressão, pendências) |
 | `ESPEC_CUPOM_LAYOUT.md` | Especificação resumida do layout do cupom (histórico) |

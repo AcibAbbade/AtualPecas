@@ -1,0 +1,1441 @@
+--- a/main.py
++++ b/main.py
+@@ -2313,6 +2313,10 @@
+     reason: str | None = Field(default=None, max_length=500)
+ 
+ 
++class MergeCustomerIn(BaseModel):
++    secondary_id: UUID
++
++
+ class InteractionIn(BaseModel):
+     contact_id: str | None = None
+     case_id: str | None = None
+@@ -3670,7 +3674,8 @@
+     if operational_catalog.configured():
+         with db() as conn:
+             totals = conn.execute(
+-                """SELECT (SELECT count(*) FROM contacts WHERE active) AS contacts,
++                """SELECT (SELECT count(*) FROM contacts WHERE active
++                              AND COALESCE(metadata->>'wa4_technical_customer','false') <> 'true') AS contacts,
+                           (SELECT count(*) FROM cases WHERE status NOT IN ('concluido','cancelado')) AS open_cases,
+                           (SELECT count(*) FROM interactions WHERE created_at >= current_date) AS today_interactions"""
+             ).fetchone()
+@@ -3683,7 +3688,8 @@
+     with db() as conn:
+         totals = conn.execute(
+             """SELECT
+-                 (SELECT count(*) FROM contacts WHERE active) AS contacts,
++                 (SELECT count(*) FROM contacts WHERE active
++                    AND COALESCE(metadata->>'wa4_technical_customer','false') <> 'true') AS contacts,
+                  (SELECT count(*) FROM cases WHERE status NOT IN ('concluido','cancelado')) AS open_cases,
+                  (SELECT count(*) FROM interactions WHERE created_at >= current_date) AS today_interactions,
+                  (SELECT count(*) FROM products WHERE active) AS products,
+@@ -3786,7 +3792,9 @@
+ def contacts():
+     with db() as conn:
+         return conn.execute(
+-            "SELECT id, name, phone, commercial_name, email, contact_type, active FROM contacts ORDER BY name"
++            """SELECT id, name, phone, commercial_name, email, contact_type, active FROM contacts
++               WHERE COALESCE(metadata->>'wa4_technical_customer','false') <> 'true'
++               ORDER BY name"""
+         ).fetchall()
+ 
+ 
+@@ -3827,6 +3835,30 @@
+     return matches
+ 
+ 
++def _customer_alias_norm(value):
++    text = unicodedata.normalize("NFKD", str(value or ""))
++    text = "".join(char for char in text if not unicodedata.combining(char)).casefold()
++    return " ".join(re.sub(r"[^a-z0-9]+", " ", text).split())
++
++
++def _insert_customer_alias(conn, contact_id, kind, value, *, source="merge", actor=None):
++    if kind == "telefone":
++        text = re.sub(r"[^0-9]", "", str(value or ""))
++        norm = text if 10 <= len(text) <= 15 else ""
++    else:
++        text = " ".join(str(value or "").split())
++        norm = _customer_alias_norm(text)
++    if not norm:
++        return False
++    row = conn.execute(
++        """INSERT INTO contact_aliases(contact_id,kind,value,normalized,source,created_by)
++           VALUES (%s,%s,%s,%s,%s,%s)
++           ON CONFLICT (contact_id,kind,normalized) DO NOTHING RETURNING id""",
++        (contact_id, kind, text[:220], norm, source, actor),
++    ).fetchone()
++    return row["id"] if row else None
++
++
+ @app.get("/api/customers")
+ def customers(
+     request: Request,
+@@ -3837,6 +3869,7 @@
+ ):
+     term = search.strip()
+     digits = re.sub(r"[^0-9]", "", term)
++    normalized_term = _customer_alias_norm(term)
+     seller = not _panel_has(request, "customers:view")
+     if include_inactive and not _panel_has(request, "customers:update"):
+         raise HTTPException(status_code=403, detail="Somente a administração pode consultar clientes bloqueados ou arquivados")
+@@ -3844,8 +3877,14 @@
+         return []
+     row_limit = min(limit if limit is not None else 20, 20) if seller else limit
+     limit_sql = "LIMIT %s" if row_limit is not None else ""
+-    params: list[Any] = [include_inactive, term, f"%{term}%", f"%{term}%", f"%{term}%", f"%{term}%", f"%{term}%", digits, f"%{digits}%"]
++    params: list[Any] = [
++        include_inactive, term,
++        f"%{term}%", f"%{term}%", f"%{term}%", f"%{term}%", f"%{term}%",
++        digits, f"%{digits}%",
++        f"%{term}%", f"%{normalized_term}%", digits, f"%{digits}%",
++    ]
+     id_filter = "AND id=%s" if customer_id is not None else ""
++    tech_filter = "" if customer_id is not None else "AND COALESCE(metadata->>'wa4_technical_customer','false') <> 'true'"
+     if customer_id is not None:
+         params.append(customer_id)
+     if row_limit is not None:
+@@ -3865,13 +3904,21 @@
+                       COALESCE((metadata->>'bot_atendimento')='true',false) AS bot_atendimento,
+                       COALESCE(metadata->'customer_lifecycle'->>'status',
+                                CASE WHEN active THEN 'active' ELSE 'archived' END) AS lifecycle_status,
+-                      metadata->'customer_lifecycle'->>'reason' AS lifecycle_reason
++                      metadata->'customer_lifecycle'->>'reason' AS lifecycle_reason,
++                      metadata->>'merged_into' AS merged_into,
++                      COALESCE((SELECT jsonb_agg(jsonb_build_object('kind',a.kind,'value',a.value)
++                                                 ORDER BY a.kind,a.value)
++                                FROM contact_aliases a WHERE a.contact_id=contacts.id),'[]'::jsonb) AS aliases
+                FROM contacts
+                WHERE contact_type='cliente' AND (%s OR active=TRUE)
++                 {tech_filter}
+                  AND (%s='' OR name ILIKE %s OR COALESCE(commercial_name,'') ILIKE %s
+                       OR COALESCE(email,'') ILIKE %s OR COALESCE(address,'') ILIKE %s
+                       OR customer_code::text ILIKE %s
+-                      OR (%s<>'' AND regexp_replace(COALESCE(phone,''),'[^0-9]','','g') LIKE %s))
++                      OR (%s<>'' AND regexp_replace(COALESCE(phone,''),'[^0-9]','','g') LIKE %s)
++                      OR EXISTS (SELECT 1 FROM contact_aliases a WHERE a.contact_id=contacts.id AND
++                          (a.value ILIKE %s OR a.normalized ILIKE %s
++                           OR (%s<>'' AND regexp_replace(a.value,'[^0-9]','','g') LIKE %s))))
+                {id_filter}
+                ORDER BY lower(name), phone {limit_sql}""",
+             params,
+@@ -3901,8 +3948,10 @@
+     clauses: list[str] = []
+     params: list[Any] = []
+     if len(digits) >= 10:
+-        clauses.append("regexp_replace(COALESCE(phone,''),'[^0-9]','','g')=%s")
+-        params.append(digits)
++        clauses.append("""(regexp_replace(COALESCE(phone,''),'[^0-9]','','g')=%s
++            OR EXISTS (SELECT 1 FROM contact_aliases a WHERE a.contact_id=contacts.id
++              AND a.kind='telefone' AND (a.normalized=%s OR right(a.normalized,11)=right(%s,11))))""")
++        params.extend([digits, digits, digits])
+     if len(normalized_name) >= 4:
+         clauses.append("lower(name)=lower(%s)")
+         params.append(normalized_name)
+@@ -3911,23 +3960,337 @@
+         params.append(normalized_commercial)
+     with db() as conn:
+         rows = conn.execute(
+-            f"""SELECT id,customer_code,name,phone,commercial_name,active
++            f"""SELECT id,customer_code,name,phone,commercial_name,active,
++                       EXISTS (SELECT 1 FROM contact_aliases a WHERE a.contact_id=contacts.id
++                         AND a.kind='telefone' AND (%s='' OR a.normalized=%s
++                           OR right(a.normalized,11)=right(%s,11))) AS alias_phone_match
+                 FROM contacts
+-                WHERE contact_type='cliente' AND active=TRUE AND ({' OR '.join(clauses)})
++                WHERE contact_type='cliente' AND active=TRUE
++                  AND COALESCE(metadata->>'wa4_technical_customer','false') <> 'true'
++                  AND ({' OR '.join(clauses)})
+                 ORDER BY lower(name),phone LIMIT 12""",
+-            params,
++            [digits, digits, digits, *params],
+         ).fetchall()
+     seller = not _panel_has(request, "customers:view")
+     result = []
+     for row in rows:
+         item = dict(row)
+         item["match_fields"] = _customer_duplicate_fields(item, normalized_name, digits, normalized_commercial)
++        if item.get("alias_phone_match") and digits and "telefone" not in item["match_fields"]:
++            item["match_fields"].append("telefone")
+         if seller:
+             item = {key: item[key] for key in ("id", "customer_code", "name", "phone", "commercial_name", "active", "match_fields")}
+         result.append(item)
+     return result
+ 
+ 
++@app.get("/api/customers/merge-candidates")
++def customer_merge_candidates(
++    request: Request,
++    search: str = Query(default="", max_length=180),
++    exclude_id: UUID | None = Query(default=None),
++):
++    if not _panel_has(request, "customers:update"):
++        raise HTTPException(status_code=403, detail="Permissão de alteração de clientes necessária")
++    term = search.strip()
++    if not term:
++        return []
++    digits = re.sub(r"[^0-9]", "", term)
++    normalized = _customer_alias_norm(term)
++    params: list[Any] = [
++        f"%{term}%", f"%{term}%", f"%{term}%", f"%{term}%",
++        f"%{term}%", f"%{normalized}%", digits, f"%{digits}%",
++    ]
++    exclude_sql = ""
++    if exclude_id is not None:
++        exclude_sql = "AND c.id<>%s"
++        params.append(exclude_id)
++    with db() as conn:
++        rows = conn.execute(
++            f"""SELECT c.id,c.customer_code,c.name,c.phone,c.commercial_name,c.email,c.address,
++                       c.metadata->>'customer_notes' AS notes,
++                       COALESCE((SELECT jsonb_agg(jsonb_build_object('kind',a.kind,'value',a.value)
++                                                  ORDER BY a.kind,a.value)
++                                 FROM contact_aliases a WHERE a.contact_id=c.id),'[]'::jsonb) AS aliases,
++                       (SELECT count(*)::int FROM customer_orders o WHERE o.customer_id=c.id) AS orders_count,
++                       (SELECT count(*)::int FROM customer_credit_entries e WHERE e.customer_id=c.id) AS credits_count
++                FROM contacts c
++                WHERE c.contact_type='cliente' AND c.active=TRUE
++                  AND COALESCE(c.metadata->>'wa4_technical_customer','false') <> 'true'
++                  AND (c.name ILIKE %s OR COALESCE(c.commercial_name,'') ILIKE %s
++                       OR COALESCE(c.phone,'') ILIKE %s OR c.customer_code::text ILIKE %s
++                       OR EXISTS (SELECT 1 FROM contact_aliases a WHERE a.contact_id=c.id AND
++                           (a.value ILIKE %s OR a.normalized ILIKE %s
++                            OR (%s<>'' AND regexp_replace(a.value,'[^0-9]','','g') LIKE %s))))
++                  {exclude_sql}
++                ORDER BY lower(c.name), c.id LIMIT 20""",
++            params,
++        ).fetchall()
++    return rows
++
++
++_CUSTOMER_MERGE_MOVES = (
++    ("cases", "contact_id", "id", "uuid"),
++    ("customer_credit_entries", "customer_id", "id", "bigint"),
++    ("customer_orders", "customer_id", "id", "uuid"),
++    ("customer_returns", "customer_id", "id", "uuid"),
++    ("customer_order_number_reservations", "customer_id", "request_idempotency_key", "uuid"),
++    ("interactions", "contact_id", "id", "uuid"),
++    ("sales_quotes", "customer_id", "id", "uuid"),
++    ("supplier_exchange_queue", "customer_id", "id", "uuid"),
++    ("warranty_claims", "customer_id", "id", "uuid"),
++    ("wa4_assistant_sessions", "customer_id", "id", "bigint"),
++)
++
++
++@app.put("/api/customers/{primary_id}/merge")
++def merge_customers(primary_id: UUID, payload: MergeCustomerIn, request: Request):
++    if not _panel_has(request, "customers:update"):
++        raise HTTPException(status_code=403, detail="Permissão de alteração de clientes necessária")
++    if primary_id == payload.secondary_id:
++        raise HTTPException(status_code=422, detail="Selecione dois clientes diferentes para mesclar")
++    actor = print_agent.actor(request)
++    with db() as conn:
++        rows = conn.execute(
++            """SELECT id,customer_code,name,phone,commercial_name,email,address,active,metadata
++               FROM contacts WHERE id IN (%s,%s) AND contact_type='cliente'
++               ORDER BY id FOR UPDATE""",
++            (str(primary_id), str(payload.secondary_id)),
++        ).fetchall()
++        by_id = {str(row["id"]): row for row in rows}
++        primary = by_id.get(str(primary_id))
++        secondary = by_id.get(str(payload.secondary_id))
++        if not primary or not secondary:
++            raise HTTPException(status_code=404, detail="Cliente não encontrado")
++        for person in (primary, secondary):
++            if not person["active"]:
++                raise HTTPException(status_code=409, detail="Os dois clientes precisam estar ativos para mesclar")
++            if (person["metadata"] or {}).get("wa4_technical_customer") is True:
++                raise HTTPException(status_code=422, detail="O cliente técnico do WA4 não pode ser mesclado")
++        secondary_aliases = conn.execute(
++            """SELECT kind,value,normalized FROM contact_aliases WHERE contact_id=%s""",
++            (secondary["id"],),
++        ).fetchall()
++        phones = set()
++        if secondary["phone"]:
++            digits = re.sub(r"[^0-9]", "", secondary["phone"])
++            if digits:
++                phones.add(digits)
++        for alias in secondary_aliases:
++            if alias["kind"] == "telefone" and alias["normalized"]:
++                phones.add(alias["normalized"])
++        for digits in phones:
++            conflict = conn.execute(
++                """SELECT c.id,c.name FROM contacts c
++                   WHERE c.active AND c.contact_type='cliente'
++                     AND c.id NOT IN (%s,%s)
++                     AND COALESCE(c.metadata->>'wa4_technical_customer','false') <> 'true'
++                     AND (regexp_replace(coalesce(c.phone,''),'[^0-9]','','g')=%s
++                       OR right(regexp_replace(coalesce(c.phone,''),'[^0-9]','','g'),11)=right(%s,11)
++                       OR EXISTS (SELECT 1 FROM contact_aliases a WHERE a.contact_id=c.id AND a.kind='telefone'
++                         AND (a.normalized=%s OR right(a.normalized,11)=right(%s,11))))
++                   LIMIT 1""",
++                (primary["id"], secondary["id"], digits, digits, digits, digits),
++            ).fetchone()
++            if conflict:
++                raise HTTPException(status_code=409, detail=f"O telefone {digits} também pertence a {conflict['name']}; resolva esse vínculo antes de mesclar.")
++        primary_id_s = str(primary["id"])
++        secondary_id_s = str(secondary["id"])
++        # Preserva todos os nomes, nomes comerciais e telefones como aliases do principal.
++        copied_alias_ids = []
++        def copy_secondary_alias(kind, value):
++            alias_id = _insert_customer_alias(conn, primary["id"], kind, value, actor=actor)
++            if alias_id is not None:
++                copied_alias_ids.append(str(alias_id))
++        copy_secondary_alias("nome", secondary["name"])
++        if secondary["commercial_name"]:
++            copy_secondary_alias("comercial", secondary["commercial_name"])
++        if secondary["phone"]:
++            copy_secondary_alias("telefone", secondary["phone"])
++        for alias in secondary_aliases:
++            copy_secondary_alias(alias["kind"], alias["value"])
++        moved = {}
++        moved_ids = {"contact_aliases": copied_alias_ids}
++        moved["contact_aliases"] = len(copied_alias_ids)
++        for table, column, key_column, _key_type in _CUSTOMER_MERGE_MOVES:
++            ids = [str(row["id"]) for row in conn.execute(
++                f"SELECT {key_column} AS id FROM {table} WHERE {column}=%s ORDER BY {key_column} FOR UPDATE",
++                (secondary["id"],),
++            ).fetchall()]
++            moved_ids[table] = ids
++            moved[table] = len(ids)
++            if ids:
++                conn.execute(
++                    f"UPDATE {table} SET {column}=%s WHERE {column}=%s",
++                    (primary["id"], secondary["id"]),
++                )
++        if moved.get("customer_credit_entries"):
++            # O extrato é uma sequência de saldo por id; após unir os históricos,
++            # recalcula o saldo executado preservando a ordem original dos lançamentos.
++            running = Decimal("0.00")
++            entries = conn.execute(
++                """SELECT id,kind,amount FROM customer_credit_entries
++                   WHERE customer_id=%s ORDER BY id FOR UPDATE""",
++                (primary["id"],),
++            ).fetchall()
++            for entry in entries:
++                amount = Decimal(str(entry["amount"]))
++                running = running + amount if entry["kind"] == "credito" else running - amount
++                if running < 0:
++                    raise HTTPException(status_code=409, detail="Os históricos de crédito não podem ser unidos com saldo negativo; revise os lançamentos.")
++                conn.execute(
++                    "UPDATE customer_credit_entries SET balance_after=%s WHERE id=%s",
++                    (running, entry["id"]),
++                )
++        detail = {
++            "primary_id": primary_id_s, "primary_code": primary["customer_code"],
++            "secondary_id": secondary_id_s, "secondary_code": secondary["customer_code"],
++            "secondary_name": secondary["name"], "moved": moved,
++            "moved_ids": moved_ids, "merged_by": actor,
++        }
++        audit_id = conn.execute(
++            """INSERT INTO audit_events(event_type,entity_type,entity_id,payload)
++               VALUES ('customer_merged','contact',%s,%s::jsonb) RETURNING id""",
++            (primary["id"], json.dumps(detail)),
++        ).fetchone()["id"]
++        detail["audit_event_id"] = str(audit_id)
++        conn.execute(
++            """UPDATE contacts SET active=FALSE, updated_at=now(),
++                      metadata=COALESCE(metadata,'{}'::jsonb) || jsonb_build_object(
++                        'merged_into',%s::text,'merged_at',now(),
++                        'merged_audit_event_id',%s::text,
++                        'customer_lifecycle',COALESCE(metadata->'customer_lifecycle','{}'::jsonb)
++                          || jsonb_build_object('status','merged','reason',%s::text,'changed_at',now()))
++               WHERE id=%s""",
++            (primary_id_s, str(audit_id),
++             f"Mesclado ao cliente {primary['customer_code']} — {primary['name']}", secondary["id"]),
++        )
++        alias_count = conn.execute(
++            "SELECT count(*)::int AS c FROM contact_aliases WHERE contact_id=%s",
++            (primary["id"],),
++        ).fetchone()["c"]
++        detail["aliases_total"] = alias_count
++        conn.execute(
++            """UPDATE audit_events SET payload=payload || %s::jsonb WHERE id=%s""",
++            (json.dumps({"aliases_total": alias_count}), audit_id),
++        )
++        conn.commit()
++    return {"ok": True, **detail}
++
++
++def _recompute_customer_credit_balance(conn, customer_id):
++    running = Decimal("0.00")
++    entries = conn.execute(
++        """SELECT id,kind,amount FROM customer_credit_entries
++           WHERE customer_id=%s ORDER BY id FOR UPDATE""",
++        (customer_id,),
++    ).fetchall()
++    for entry in entries:
++        amount = Decimal(str(entry["amount"]))
++        running = running + amount if entry["kind"] == "credito" else running - amount
++        if running < 0:
++            raise HTTPException(status_code=409, detail="Os lançamentos de crédito resultariam em saldo negativo; revise o extrato.")
++        conn.execute(
++            "UPDATE customer_credit_entries SET balance_after=%s WHERE id=%s",
++            (running, entry["id"]),
++        )
++    return running
++
++
++@app.put("/api/customers/{primary_id}/merge/{secondary_id}/rollback")
++def rollback_customer_merge(primary_id: UUID, secondary_id: UUID, request: Request):
++    if not _panel_has(request, "customers:update"):
++        raise HTTPException(status_code=403, detail="Permissão de alteração de clientes necessária")
++    if primary_id == secondary_id:
++        raise HTTPException(status_code=422, detail="Selecione dois clientes diferentes")
++    actor = print_agent.actor(request)
++    with db() as conn:
++        rows = conn.execute(
++            """SELECT id,customer_code,name,phone,active,metadata FROM contacts
++               WHERE id IN (%s,%s) AND contact_type='cliente' ORDER BY id FOR UPDATE""",
++            (str(primary_id), str(secondary_id)),
++        ).fetchall()
++        by_id = {str(row["id"]): row for row in rows}
++        primary = by_id.get(str(primary_id))
++        secondary = by_id.get(str(secondary_id))
++        if not primary or not secondary:
++            raise HTTPException(status_code=404, detail="Cliente não encontrado")
++        meta = secondary["metadata"] or {}
++        if meta.get("merged_into") != str(primary_id):
++            raise HTTPException(status_code=409, detail="Este cliente não está mesclado ao cliente informado")
++        if secondary["active"]:
++            raise HTTPException(status_code=409, detail="O cliente secundário já está ativo")
++        audit_id = meta.get("merged_audit_event_id")
++        audit_row = conn.execute(
++            """SELECT id,payload FROM audit_events
++               WHERE id=%s AND event_type='customer_merged' FOR SHARE""",
++            (audit_id,),
++        ).fetchone() if audit_id else None
++        if not audit_row:
++            raise HTTPException(status_code=409, detail="Registro de auditoria da mesclagem não encontrado")
++        moved_ids = (audit_row["payload"] or {}).get("moved_ids") or {}
++        restored = {}
++        alias_ids = moved_ids.get("contact_aliases") or []
++        restored["contact_aliases"] = 0
++        if alias_ids:
++            restored["contact_aliases"] = conn.execute(
++                "DELETE FROM contact_aliases WHERE contact_id=%s AND id=ANY(%s::bigint[])",
++                (primary["id"], [int(item) for item in alias_ids]),
++            ).rowcount
++        digits = re.sub(r"[^0-9]", "", secondary["phone"] or "")
++        if digits:
++            conflict = conn.execute(
++                """SELECT c.id,c.name FROM contacts c
++                   WHERE c.active AND c.contact_type='cliente' AND c.id<>%s
++                     AND COALESCE(c.metadata->>'wa4_technical_customer','false') <> 'true'
++                     AND (regexp_replace(coalesce(c.phone,''),'[^0-9]','','g')=%s
++                       OR right(regexp_replace(coalesce(c.phone,''),'[^0-9]','','g'),11)=right(%s,11)
++                       OR EXISTS (SELECT 1 FROM contact_aliases a WHERE a.contact_id=c.id AND a.kind='telefone'
++                         AND (a.normalized=%s OR right(a.normalized,11)=right(%s,11))))
++                   LIMIT 1""",
++                (secondary["id"], digits, digits, digits, digits),
++            ).fetchone()
++            if conflict:
++                raise HTTPException(status_code=409, detail=f"O telefone {digits} está em uso por {conflict['name']}; ajuste antes de desfazer a mesclagem.")
++        for table, column, key_column, key_type in _CUSTOMER_MERGE_MOVES:
++            ids = moved_ids.get(table) or []
++            count = 0
++            if ids:
++                values = [int(item) for item in ids] if key_type == "bigint" else ids
++                count = conn.execute(
++                    f"""UPDATE {table} SET {column}=%s
++                        WHERE {column}=%s AND {key_column}=ANY(%s::{key_type}[])""",
++                    (secondary["id"], primary["id"], values),
++                ).rowcount
++            restored[table] = count
++        if restored.get("customer_credit_entries"):
++            _recompute_customer_credit_balance(conn, primary["id"])
++            _recompute_customer_credit_balance(conn, secondary["id"])
++        detail = {
++            "primary_id": str(primary["id"]), "primary_code": primary["customer_code"],
++            "secondary_id": str(secondary["id"]), "secondary_code": secondary["customer_code"],
++            "secondary_name": secondary["name"], "restored": restored,
++            "original_audit_event_id": str(audit_row["id"]), "rolled_back_by": actor,
++        }
++        rollback_audit_id = conn.execute(
++            """INSERT INTO audit_events(event_type,entity_type,entity_id,payload)
++               VALUES ('customer_merge_rolled_back','contact',%s,%s::jsonb) RETURNING id""",
++            (primary["id"], json.dumps(detail)),
++        ).fetchone()["id"]
++        conn.execute(
++            """UPDATE contacts SET active=TRUE, updated_at=now(),
++                      metadata=(COALESCE(metadata,'{}'::jsonb)
++                        - 'merged_into' - 'merged_at' - 'merged_audit_event_id')
++                        || jsonb_build_object(
++                          'last_unmerge_audit_id',%s::text,'last_unmerged_at',now(),
++                          'customer_lifecycle',jsonb_build_object(
++                            'status','active','reason','Mesclagem desfeita','changed_at',now()))
++               WHERE id=%s""",
++            (str(rollback_audit_id), secondary["id"]),
++        )
++        conn.commit()
++    return {"ok": True, **detail}
++
+ @app.post("/api/customers", status_code=201)
+ def create_customer(payload: CustomerIn, request: Request):
+     name, phone, digits, commercial_name, email, address = _customer_values(payload)
+@@ -3936,10 +4299,13 @@
+         duplicate = conn.execute(
+             """SELECT id FROM contacts
+                WHERE contact_type='cliente'
++                 AND COALESCE(metadata->>'wa4_technical_customer','false') <> 'true'
+                  AND (active=TRUE OR metadata->'customer_lifecycle'->>'status' IN ('blocked','archived'))
+-                 AND regexp_replace(COALESCE(phone,''),'[^0-9]','','g')=%s
++                 AND (regexp_replace(COALESCE(phone,''),'[^0-9]','','g')=%s
++                   OR EXISTS (SELECT 1 FROM contact_aliases a WHERE a.contact_id=contacts.id
++                     AND a.kind='telefone' AND (a.normalized=%s OR right(a.normalized,11)=right(%s,11))))
+                LIMIT 1""",
+-            (digits,),
++            (digits, digits, digits),
+         ).fetchone()
+         if duplicate:
+             raise HTTPException(status_code=409, detail="Já existe um cadastro com este telefone; reative-o se estiver bloqueado ou arquivado")
+@@ -3957,12 +4323,14 @@
+ 
+ 
+ @app.put("/api/customers/{customer_id}")
+-def update_customer(customer_id: UUID, payload: CustomerIn):
++def update_customer(customer_id: UUID, payload: CustomerIn, request: Request):
+     name, phone, digits, commercial_name, email, address = _customer_values(payload)
+     notes = " ".join((payload.notes or "").split()) or None
++    actor = print_agent.actor(request)
+     with db() as conn:
+         customer = conn.execute(
+-            "SELECT id FROM contacts WHERE id=%s AND contact_type='cliente' AND active=TRUE",
++            """SELECT id,name,phone,commercial_name FROM contacts
++               WHERE id=%s AND contact_type='cliente' AND active=TRUE FOR UPDATE""",
+             (customer_id,),
+         ).fetchone()
+         if not customer:
+@@ -3970,9 +4338,12 @@
+         duplicate = conn.execute(
+             """SELECT id FROM contacts
+                WHERE contact_type='cliente' AND active=TRUE AND id<>%s
+-                 AND regexp_replace(COALESCE(phone,''),'[^0-9]','','g')=%s
++                 AND COALESCE(metadata->>'wa4_technical_customer','false') <> 'true'
++                 AND (regexp_replace(COALESCE(phone,''),'[^0-9]','','g')=%s
++                   OR EXISTS (SELECT 1 FROM contact_aliases a WHERE a.contact_id=contacts.id
++                     AND a.kind='telefone' AND (a.normalized=%s OR right(a.normalized,11)=right(%s,11))))
+                LIMIT 1""",
+-            (customer_id, digits),
++            (customer_id, digits, digits, digits),
+         ).fetchone()
+         if duplicate:
+             raise HTTPException(status_code=409, detail="Já existe um cliente ativo com este telefone")
+@@ -3983,6 +4354,12 @@
+                                       metadata->>'customer_notes' AS notes""",
+             (name, phone, commercial_name, email, address, notes, customer_id),
+         ).fetchone()
++        # Preserva os dados anteriores como aliases para reconhecimento futuro.
++        _insert_customer_alias(conn, customer_id, "nome", customer["name"], source="update", actor=actor)
++        if customer["commercial_name"]:
++            _insert_customer_alias(conn, customer_id, "comercial", customer["commercial_name"], source="update", actor=actor)
++        if customer["phone"]:
++            _insert_customer_alias(conn, customer_id, "telefone", customer["phone"], source="update", actor=actor)
+         conn.commit()
+     return row
+ 
+@@ -4000,17 +4377,24 @@
+         ).fetchone()
+         if not customer:
+             raise HTTPException(status_code=404, detail="Cliente não encontrado")
+-        current = (customer["metadata"] or {}).get("customer_lifecycle", {}).get("status") or (
++        metadata = customer["metadata"] or {}
++        current = metadata.get("customer_lifecycle", {}).get("status") or (
+             "active" if customer["active"] else "archived"
+         )
+         if current == target:
+             raise HTTPException(status_code=409, detail="O cliente já está nessa situação")
++        if metadata.get("merged_into") and target == "active":
++            raise HTTPException(status_code=409, detail=f"Cliente mesclado ao cadastro {metadata.get('merged_into')}; altere o cadastro principal")
+         if target == "active":
+             digits = re.sub(r"[^0-9]", "", customer["phone"] or "")
+             duplicate = conn.execute(
+                 """SELECT id FROM contacts WHERE contact_type='cliente' AND active=TRUE AND id<>%s
+-                   AND regexp_replace(COALESCE(phone,''),'[^0-9]','','g')=%s LIMIT 1""",
+-                (customer_id, digits),
++                   AND COALESCE(metadata->>'wa4_technical_customer','false') <> 'true'
++                   AND (regexp_replace(COALESCE(phone,''),'[^0-9]','','g')=%s
++                     OR EXISTS (SELECT 1 FROM contact_aliases a WHERE a.contact_id=contacts.id
++                       AND a.kind='telefone' AND (a.normalized=%s OR right(a.normalized,11)=right(%s,11))))
++                   LIMIT 1""",
++                (customer_id, digits, digits, digits),
+             ).fetchone()
+             if duplicate:
+                 raise HTTPException(status_code=409, detail="Já existe outro cliente ativo com este telefone")
+@@ -12137,7 +12521,9 @@
+                FROM contacts c
+                JOIN LATERAL (SELECT balance_after FROM customer_credit_entries
+                    WHERE customer_id=c.id ORDER BY id DESC LIMIT 1) entry ON TRUE
+-               WHERE c.contact_type='cliente' AND (c.name ILIKE %s OR c.phone ILIKE %s)
++               WHERE c.contact_type='cliente'
++               AND COALESCE(c.metadata->>'wa4_technical_customer','false') <> 'true'
++               AND (c.name ILIKE %s OR c.phone ILIKE %s)
+                AND (NOT %s OR entry.balance_after>0)
+                ORDER BY c.name,c.id LIMIT 50 OFFSET %s""",
+             (pattern, pattern, positive, offset),
+--- a/print_agent.py
++++ b/print_agent.py
+@@ -11,6 +11,7 @@
+ import re
+ import secrets
+ import time
++import unicodedata
+ import zipfile
+ from datetime import datetime, timedelta, timezone
+ from decimal import Decimal
+@@ -92,6 +93,31 @@
+ _TEST_REVIEW = "TESTE WA4 · sem efeito comercial"
+ _DUPLICATE_REVIEW = "Duplicata processada nesta execução"
+ ADMIN_TEST_SENDER = "5512988974666"
++TECHNICAL_CUSTOMER_NAME = "WA4 — Cadastro em verificação"
++TECHNICAL_CUSTOMER_PHONE = "0000000000"
++PROMPT_NOT_FOUND = (
++    "Nas primeiras vendas neste novo sistema verificamos o cliente na base de dados.\n"
++    "Não encontrei esse cliente no cadastro.\n"
++    "Digite o telefone com DDD para nova procura ou responda 1 para imprimir sem informar o telefone."
++)
++PROMPT_AMBIGUOUS = (
++    "Nas primeiras vendas neste novo sistema verificamos o cliente na base de dados.\n"
++    "Há mais de um cliente com esse nome no cadastro.\n"
++    "Digite o telefone com DDD para nova procura ou responda 1 para imprimir sem informar o telefone."
++)
++PROMPT_CONFIRM_CLIENT = (
++    "Pedido impresso para {name} · final {last4}. Confirma os dados do cliente? (verificação única)\n"
++    "Responda 1-Sim, 2-Corrigir nome ou 3-Informar telefone."
++)
++PROMPT_ASK_PHONE = "Digite o telefone do cliente com DDD:"
++PROMPT_ASK_NAME = "Digite o nome correto do cliente:"
++PROMPT_ASSOCIATED = "Cliente associado: {name} · final {last4}. Nas próximas vezes o cupom já sai direto."
++PROMPT_CONFIRMED = "Cliente confirmado. Nas próximas vezes o cupom já sai direto."
++PROMPT_PHONE_NOT_FOUND = "Telefone não encontrado no cadastro. O pedido já foi impresso; digite outro telefone ou responda 1 para imprimir sem informar o telefone."
++PROMPT_PHONE_MULTIPLE = "Telefone encontrado em mais de um cliente. Digite outro telefone ou associe no painel."
++PROMPT_NAME_NOT_FOUND = "Nome não localizado. Digite o telefone do cliente com DDD:"
++PROMPT_NAME_MULTIPLE = "Há mais de um cliente com esse nome. Digite o telefone do cliente com DDD:"
++ASSISTANT_SESSION_MINUTES = 20
+ 
+ 
+ def _is_admin_test_sender(sender):
+@@ -729,6 +755,417 @@
+ _MISSING_PRODUCT = "Produto sem correspondência. Conferir código e descrição."
+ 
+ 
++def _normalize_customer_key(value):
++    text = unicodedata.normalize("NFKD", str(value or ""))
++    text = "".join(char for char in text if not unicodedata.combining(char)).casefold()
++    return " ".join(re.sub(r"[^a-z0-9]+", " ", text).split())
++
++
++def _reported_customer_name(literal):
++    wrapper = re.fullmatch(r"d[oa]\s+(.{2,150}?)\s+recebido\s+e\s+organizado", str(literal or ""), re.I)
++    return wrapper[1].strip() if wrapper else str(literal or "").strip()
++
++
++def _contact_meta(row):
++    data = row.get("metadata") if isinstance(row, dict) else None
++    return data if isinstance(data, dict) else {}
++
++
++def _technical_customer(cur):
++    row = cur.execute("""SELECT id,name,phone,commercial_name,metadata FROM contacts
++        WHERE contact_type='cliente' AND COALESCE(metadata->>'wa4_technical_customer','false')='true'
++        ORDER BY id LIMIT 1 FOR UPDATE""").fetchone()
++    if row:
++        return row
++    return cur.execute("""INSERT INTO contacts(name,phone,commercial_name,contact_type,metadata)
++        VALUES (%s,%s,'Cadastro em verificação','cliente',
++          jsonb_build_object('wa4_technical_customer',true,
++            'customer_notes','Cliente técnico para pedidos WA4 aguardando conciliação de cadastro'))
++        RETURNING id,name,phone,commercial_name,metadata""",
++        (TECHNICAL_CUSTOMER_NAME, TECHNICAL_CUSTOMER_PHONE)).fetchone()
++
++
++def _alias_norm(kind, value):
++    if kind == "telefone":
++        digits = re.sub(r"[^0-9]", "", str(value or ""))
++        return digits if 10 <= len(digits) <= 15 else ""
++    return _normalize_customer_key(value)
++
++
++def _add_contact_alias(cur, contact_id, kind, value, *, source="wa4", created_by="Assistente WA4"):
++    if kind not in {"nome", "comercial", "telefone"}:
++        kind = "nome"
++    text = " ".join(str(value or "").split())
++    norm = _alias_norm(kind, text)
++    if not norm:
++        return False
++    if kind == "telefone":
++        conflict = cur.execute("""SELECT c.id FROM contacts c
++            WHERE c.active AND c.contact_type='cliente' AND c.id<>%s
++              AND COALESCE(c.metadata->>'wa4_technical_customer','false')<>'true'
++              AND (regexp_replace(coalesce(c.phone,''),'[^0-9]','','g')=%s
++                OR right(regexp_replace(coalesce(c.phone,''),'[^0-9]','','g'),11)=right(%s,11)
++                OR EXISTS (SELECT 1 FROM contact_aliases a WHERE a.contact_id=c.id AND a.kind='telefone'
++                  AND (a.normalized=%s OR right(a.normalized,11)=right(%s,11))))
++            LIMIT 1""", (contact_id, norm, norm, norm, norm)).fetchone()
++        if conflict:
++            return False
++    cur.execute("""INSERT INTO contact_aliases(contact_id,kind,value,normalized,source,created_by)
++        VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT (contact_id,kind,normalized) DO NOTHING""",
++        (contact_id, kind, text[:220], norm, source, created_by))
++    return True
++
++
++def _mark_contact_verified(cur, contact_id, actor):
++    cur.execute("""UPDATE contacts SET metadata=coalesce(metadata,'{}'::jsonb) ||
++        jsonb_build_object('wa4_verified',true,'wa4_verified_at',now(),'wa4_verified_by',%s::text),
++        updated_at=now() WHERE id=%s""", (actor, contact_id))
++
++
++def _contact_is_verified(row):
++    return _contact_meta(row).get("wa4_verified") is True
++
++
++def _find_contacts_by_phone(cur, phone):
++    digits = re.sub(r"[^0-9]", "", str(phone or ""))
++    if not 10 <= len(digits) <= 15:
++        return []
++    return cur.execute("""SELECT c.id,c.name,c.phone,c.commercial_name,c.metadata
++        FROM contacts c WHERE c.active AND c.contact_type='cliente'
++          AND COALESCE(c.metadata->>'wa4_technical_customer','false')<>'true'
++          AND (regexp_replace(coalesce(c.phone,''),'[^0-9]','','g')=%s
++            OR right(regexp_replace(coalesce(c.phone,''),'[^0-9]','','g'),11)=right(%s,11)
++            OR EXISTS (SELECT 1 FROM contact_aliases a WHERE a.contact_id=c.id AND a.kind='telefone'
++              AND (a.normalized=%s OR right(a.normalized,11)=right(%s,11))))
++        ORDER BY c.id LIMIT 5""", (digits, digits, digits, digits)).fetchall()
++
++
++def _find_contacts_by_name(cur, literal):
++    name = _reported_customer_name(literal)
++    norm = _normalize_customer_key(name)
++    if not norm or not re.search(r"[a-z0-9]", norm):
++        return []
++    key_sql = _lookup_key("c.name")
++    commercial_sql = _lookup_key("c.commercial_name")
++    return cur.execute(f"""SELECT c.id,c.name,c.phone,c.commercial_name,c.metadata
++        FROM contacts c WHERE c.active AND c.contact_type='cliente'
++          AND COALESCE(c.metadata->>'wa4_technical_customer','false')<>'true'
++          AND ({key_sql}=%s OR {commercial_sql}=%s
++            OR EXISTS (SELECT 1 FROM contact_aliases a WHERE a.contact_id=c.id
++              AND a.kind IN ('nome','comercial') AND a.normalized=%s))
++        ORDER BY c.id LIMIT 5""", (norm, norm, norm)).fetchall()
++
++
++def _resolve_wa4_customer(cur, literal, phone):
++    if phone:
++        rows = _find_contacts_by_phone(cur, phone)
++        if len(rows) == 1:
++            return {"status": "phone", "customer": rows[0], "candidates": rows}
++        if len(rows) > 1:
++            return {"status": "ambiguous", "customer": None, "candidates": rows}
++    rows = _find_contacts_by_name(cur, literal)
++    if len(rows) == 1:
++        return {"status": "name", "customer": rows[0], "candidates": rows}
++    if len(rows) > 1:
++        return {"status": "ambiguous", "customer": None, "candidates": rows}
++    return {"status": "not_found", "customer": None, "candidates": []}
++
++
++def _assistant_outbox_add(outbox, sender, text):
++    if outbox is None or not text:
++        return
++    outbox.append({"sender": str(sender), "chat_id": str(sender) + "@c.us", "text": str(text)})
++
++
++def _update_pending_order_reported(cur, session, *, reported_name=None, reported_phone=None):
++    order_id = session.get("order_id") if isinstance(session, dict) else None
++    if not order_id or (not reported_name and not reported_phone):
++        return
++    cur.execute("""UPDATE customer_orders SET
++        customer_name_snapshot=COALESCE(%s,customer_name_snapshot),
++        customer_phone_snapshot=COALESCE(%s,customer_phone_snapshot),
++        metadata=coalesce(metadata,'{}'::jsonb) || jsonb_build_object(
++          'wa4_reported_name',COALESCE(%s::text,metadata->>'wa4_reported_name'),
++          'wa4_reported_phone',COALESCE(%s::text,metadata->>'wa4_reported_phone')),
++        updated_at=now()
++        WHERE id=%s AND COALESCE(metadata->>'wa4_pending_customer','false')='true'""",
++        (reported_name, reported_phone, reported_name, reported_phone, order_id))
++
++
++def _relink_pending_orders_for_customer(cur, sender, customer, reported_name, phone=None,
++                                         current_order_id=None):
++    contact_id = str(customer["id"])
++    target_norm = _normalize_customer_key(reported_name)
++    phone_digits = re.sub(r"[^0-9]", "", str(phone or ""))
++    rows = cur.execute("""SELECT id,order_number,customer_id,metadata FROM customer_orders
++        WHERE metadata->>'wa4_pending_customer'='true' AND metadata->>'wa4_sender'=%s
++        ORDER BY id FOR UPDATE""", (sender,)).fetchall()
++    linked = 0
++    for order in rows:
++        meta = order["metadata"] or {}
++        if current_order_id and str(order["id"]) == str(current_order_id):
++            continue
++        order_norm = _normalize_customer_key(meta.get("wa4_reported_name"))
++        order_phone = re.sub(r"[^0-9]", "", str(meta.get("wa4_reported_phone") or ""))
++        matches = (target_norm and order_norm == target_norm) or (
++            phone_digits and order_phone and order_phone == phone_digits)
++        if not matches:
++            continue
++        cur.execute("""UPDATE customer_orders SET customer_id=%s, updated_at=now(),
++            metadata=coalesce(metadata,'{}'::jsonb) || jsonb_build_object(
++              'wa4_pending_customer',false,'wa4_resolved_customer_id',%s::text,
++              'wa4_resolved_customer_name',%s::text,
++              'wa4_reported_phone',COALESCE(%s::text,metadata->>'wa4_reported_phone'))
++            WHERE id=%s""",
++            (contact_id, contact_id, customer["name"], phone or None, order["id"]))
++        detail = {
++            "queue_id": None, "order_number": order["order_number"],
++            "reported_name": meta.get("wa4_reported_name"), "phone": phone or meta.get("wa4_reported_phone"),
++            "customer_id": contact_id, "customer_name": customer["name"],
++            "was_technical": True, "previous_customer_id": str(order["customer_id"]),
++            "resolved_by_new_order": True,
++        }
++        cur.execute("""INSERT INTO customer_order_events(order_id,event_type,description,metadata)
++            VALUES (%s,'cliente_associado',%s,%s::jsonb)""",
++            (order["id"], f"Pedido associado ao cliente {customer['name']}", json.dumps(detail)))
++        cur.execute("""INSERT INTO audit_events(event_type,entity_type,entity_id,payload)
++            VALUES ('wa4_customer_resolved','customer_order',%s,%s::jsonb)""",
++            (order["id"], json.dumps(detail)))
++        linked += 1
++    if target_norm:
++        sessions = cur.execute("""SELECT id,reported_name FROM wa4_assistant_sessions
++            WHERE sender=%s AND stage NOT IN ('resolved','dismissed') AND expires_at>now()
++            FOR UPDATE""", (sender,)).fetchall()
++        for session in sessions:
++            if _normalize_customer_key(session["reported_name"]) == target_norm:
++                cur.execute("""UPDATE wa4_assistant_sessions SET stage='resolved', customer_id=%s,
++                    updated_at=now() WHERE id=%s""", (contact_id, session["id"]))
++    return linked
++
++
++def _create_assistant_session(cur, sender, queue_id, order_id, reported_name, reported_phone,
++                              stage, customer_id, candidate_ids, prompt, outbox):
++    cur.execute("""UPDATE wa4_assistant_sessions SET stage='dismissed',
++        last_reply=COALESCE(last_reply,'') || ' [substituída por novo pedido]', updated_at=now()
++        WHERE sender=%s AND stage NOT IN ('resolved','dismissed') AND expires_at>now()""",
++        (sender,))
++    row = cur.execute("""INSERT INTO wa4_assistant_sessions
++        (sender,queue_id,order_id,reported_name,reported_phone,customer_id,stage,
++         candidate_ids,expires_at,last_prompt,updated_at)
++        VALUES (%s,%s,%s,%s,%s,%s,%s,%s::jsonb,now()+(%s * interval '1 minute'),%s,now())
++        RETURNING id""",
++        (sender, queue_id, order_id, reported_name, reported_phone or None,
++         customer_id, stage, json.dumps([str(item["id"]) for item in (candidate_ids or [])]),
++         ASSISTANT_SESSION_MINUTES, prompt)).fetchone()
++    session_id = row["id"] if row else None
++    _assistant_outbox_add(outbox, sender, prompt)
++    if outbox and session_id is not None:
++        outbox[-1]["session_id"] = session_id
++    return session_id
++
++
++def _active_assistant_session(cur, sender):
++    return cur.execute("""SELECT * FROM wa4_assistant_sessions
++        WHERE sender=%s AND stage NOT IN ('resolved','dismissed') AND expires_at>now()
++        ORDER BY id DESC LIMIT 1 FOR UPDATE""", (sender,)).fetchone()
++
++
++def _update_session_reply(cur, session, stage, reply_text=None, reported_name=None, reported_phone=None):
++    cur.execute("""UPDATE wa4_assistant_sessions SET
++        stage=%s, attempts=attempts+1, last_reply=COALESCE(%s,last_reply),
++        reported_name=COALESCE(%s,reported_name), reported_phone=COALESCE(%s,reported_phone),
++        updated_at=now() WHERE id=%s""",
++        (stage, (reply_text or "")[:500] or None, reported_name, reported_phone, session["id"]))
++    _update_pending_order_reported(cur, session, reported_name=reported_name,
++                                   reported_phone=reported_phone)
++
++
++def _resolve_session_to_customer(cur, session, customer, outbox, *, phone=None, reply=None,
++                                 prompt=None, reported_name=None):
++    contact_id = str(customer["id"])
++    original_name = str(session["reported_name"] or "").strip()
++    effective_name = str(reported_name or original_name).strip()
++    names = {name for name in (original_name, effective_name) if name}
++    for name in names:
++        _add_contact_alias(cur, contact_id, "nome", name, source="wa4", created_by="Assistente WA4")
++    if phone:
++        _add_contact_alias(cur, contact_id, "telefone", phone, source="wa4", created_by="Assistente WA4")
++    _mark_contact_verified(cur, contact_id, session["sender"])
++    resolved_phone = phone or None
++    phone_digits = re.sub(r"[^0-9]", "", str(resolved_phone or ""))
++    target_norms = {_normalize_customer_key(name) for name in names}
++    target_norms.discard("")
++    order_rows = {}
++    current_order_id = str(session["order_id"]) if session.get("order_id") else None
++    if session.get("order_id"):
++        order = cur.execute("""SELECT id,order_number,customer_id,metadata FROM customer_orders
++            WHERE id=%s FOR UPDATE""", (session["order_id"],)).fetchone()
++        if order:
++            order_rows[str(order["id"])] = order
++    pending_rows = cur.execute("""SELECT id,order_number,customer_id,metadata FROM customer_orders
++        WHERE metadata->>'wa4_pending_customer'='true' AND metadata->>'wa4_sender'=%s
++        ORDER BY id FOR UPDATE""", (session["sender"],)).fetchall()
++    for order in pending_rows:
++        order_rows[str(order["id"])] = order
++    for key, order in order_rows.items():
++        meta = order["metadata"] or {}
++        order_norm = _normalize_customer_key(meta.get("wa4_reported_name"))
++        order_phone = re.sub(r"[^0-9]", "", str(meta.get("wa4_reported_phone") or ""))
++        is_current = key == current_order_id
++        matches_pending = (meta.get("wa4_pending_customer") is True and (
++            (order_norm and order_norm in target_norms) or
++            (phone_digits and order_phone and order_phone == phone_digits)))
++        if not (is_current or matches_pending):
++            continue
++        was_technical = bool(meta.get("wa4_pending_customer") is True
++                             or str(order["customer_id"]) != contact_id)
++        if str(order["customer_id"]) != contact_id or meta.get("wa4_pending_customer") is True:
++            cur.execute("""UPDATE customer_orders SET customer_id=%s, updated_at=now(),
++                metadata=coalesce(metadata,'{}'::jsonb) || jsonb_build_object(
++                  'wa4_pending_customer',false,'wa4_resolved_customer_id',%s::text,
++                  'wa4_resolved_customer_name',%s::text,
++                  'wa4_reported_name',COALESCE(%s::text,metadata->>'wa4_reported_name'),
++                  'wa4_reported_phone',COALESCE(%s::text,metadata->>'wa4_reported_phone'))
++                WHERE id=%s""",
++                (contact_id, contact_id, customer["name"], reported_name, resolved_phone,
++                 order["id"]))
++        detail = {
++            "queue_id": session["queue_id"], "order_number": order["order_number"],
++            "reported_name": reported_name or original_name,
++            "phone": resolved_phone or meta.get("wa4_reported_phone") or session.get("reported_phone"),
++            "customer_id": contact_id, "customer_name": customer["name"],
++            "was_technical": was_technical,
++            "previous_customer_id": str(order["customer_id"]),
++        }
++        if was_technical:
++            cur.execute("""INSERT INTO customer_order_events(order_id,event_type,description,metadata)
++                VALUES (%s,'cliente_associado',%s,%s::jsonb)""",
++                (order["id"], f"Pedido associado ao cliente {customer['name']}", json.dumps(detail)))
++        cur.execute("""INSERT INTO audit_events(event_type,entity_type,entity_id,payload)
++            VALUES ('wa4_customer_resolved','customer_order',%s,%s::jsonb)""",
++            (order["id"], json.dumps(detail)))
++    cur.execute("""UPDATE wa4_assistant_sessions SET stage='resolved', customer_id=%s,
++        reported_name=COALESCE(%s,reported_name), reported_phone=COALESCE(%s,reported_phone),
++        attempts=attempts+1, last_reply=COALESCE(%s,last_reply), updated_at=now() WHERE id=%s""",
++        (contact_id, reported_name, resolved_phone, (reply or "")[:500] or None, session["id"]))
++    if target_norms:
++        others = cur.execute("""SELECT id,reported_name FROM wa4_assistant_sessions
++            WHERE sender=%s AND id<>%s AND stage NOT IN ('resolved','dismissed') AND expires_at>now()
++            FOR UPDATE""", (session["sender"], session["id"])).fetchall()
++        for other in others:
++            if _normalize_customer_key(other["reported_name"]) in target_norms:
++                cur.execute("""UPDATE wa4_assistant_sessions SET stage='resolved', customer_id=%s,
++                    updated_at=now() WHERE id=%s""", (contact_id, other["id"]))
++    last4 = re.sub(r"[^0-9]", "", str(customer.get("phone") or resolved_phone or ""))[-4:]
++    message = prompt or PROMPT_ASSOCIATED.format(name=customer["name"], last4=last4 or "----")
++    _assistant_outbox_add(outbox, session["sender"], message)
++
++
++def _handle_assistant_reply(cur, sender, text, outbox, now_ts=None, message_id=None):
++    reply = str(text or "").strip()
++
++    def handled(session_id=None):
++        if message_id:
++            cur.execute("""INSERT INTO wa4_assistant_messages
++                (message_id,sender,session_id,reply_text) VALUES (%s,%s,%s,%s)
++                ON CONFLICT (message_id) DO NOTHING""",
++                (str(message_id)[:240], sender, session_id, reply[:500] or None))
++        return True
++
++    if not reply:
++        return False
++    norm = _normalize_customer_key(reply)
++    session = _active_assistant_session(cur, sender)
++    if not session:
++        if norm in {"1", "um"}:
++            recent = cur.execute("""SELECT id FROM wa4_assistant_sessions
++                WHERE sender=%s AND created_at > now() - interval '20 minutes'
++                ORDER BY id DESC LIMIT 1""", (sender,)).fetchone()
++            if recent:
++                return handled(recent["id"])
++        return False
++    digits = re.sub(r"[^0-9]", "", reply)
++    is_phone = (10 <= len(digits) <= 15 and
++                bool(re.fullmatch(r"[0-9\s()+.-]+", reply)))
++    is_one = norm in {"1", "sim", "s", "confirmar", "confirmo", "ok"}
++    is_cancel = norm in {"cancelar", "cancela", "nao", "0"}
++    stage = session["stage"]
++
++    def dismiss_without_phone():
++        _update_session_reply(cur, session, "dismissed", reply)
++        return handled(session["id"])
++
++    def handle_phone(value):
++        rows = _find_contacts_by_phone(cur, value)
++        if len(rows) == 1:
++            _resolve_session_to_customer(cur, session, rows[0], outbox, phone=value, reply=reply)
++        elif len(rows) > 1:
++            _update_session_reply(cur, session, stage, reply, reported_phone=value)
++            _assistant_outbox_add(outbox, sender, PROMPT_PHONE_MULTIPLE)
++        else:
++            _update_session_reply(cur, session, stage, reply, reported_phone=value)
++            _assistant_outbox_add(outbox, sender,
++                PROMPT_PHONE_NOT_FOUND if stage in {"not_found", "ambiguous"} else PROMPT_ASK_PHONE)
++        return handled(session["id"])
++
++    if stage in {"not_found", "ambiguous"}:
++        if not is_one and (is_phone or 10 <= len(digits) <= 15):
++            return handle_phone(digits)
++        if is_one or is_cancel or norm in {"sem telefone", "imprimir"}:
++            return dismiss_without_phone()
++        return False
++
++    if stage == "confirm_client":
++        if is_one:
++            customer = cur.execute("""SELECT id,name,phone,commercial_name,metadata FROM contacts
++                WHERE id=%s AND active FOR SHARE""", (session["customer_id"],)).fetchone()
++            if customer:
++                _resolve_session_to_customer(cur, session, customer, outbox, reply=reply,
++                                             prompt=PROMPT_CONFIRMED)
++            else:
++                _update_session_reply(cur, session, "dismissed", reply)
++            return handled(session["id"])
++        if norm in {"2", "corrigir", "alterar", "nome"}:
++            _update_session_reply(cur, session, "awaiting_name", reply)
++            _assistant_outbox_add(outbox, sender, PROMPT_ASK_NAME)
++            return handled(session["id"])
++        if norm in {"3", "telefone", "informar telefone"}:
++            _update_session_reply(cur, session, "awaiting_phone", reply)
++            _assistant_outbox_add(outbox, sender, PROMPT_ASK_PHONE)
++            return handled(session["id"])
++        if is_phone or 10 <= len(digits) <= 15:
++            return handle_phone(digits)
++        if is_cancel:
++            return dismiss_without_phone()
++        return False
++
++    if stage in {"awaiting_phone", "awaiting_name"}:
++        if is_cancel:
++            return dismiss_without_phone()
++        if is_one and (stage == "awaiting_phone" or norm == "1"):
++            return dismiss_without_phone()
++        if is_phone or (stage == "awaiting_phone" and 10 <= len(digits) <= 15):
++            return handle_phone(digits)
++        if stage == "awaiting_name":
++            resolution = _resolve_wa4_customer(cur, reply, None)
++            if resolution["status"] == "name":
++                _resolve_session_to_customer(cur, session, resolution["customer"], outbox,
++                                             reply=reply, reported_name=reply)
++            elif resolution["status"] == "ambiguous":
++                _update_session_reply(cur, session, "awaiting_phone", reply, reported_name=reply)
++                _assistant_outbox_add(outbox, sender, PROMPT_NAME_MULTIPLE)
++            else:
++                _update_session_reply(cur, session, "awaiting_phone", reply, reported_name=reply)
++                _assistant_outbox_add(outbox, sender, PROMPT_NAME_NOT_FOUND)
++            return handled(session["id"])
++        if stage == "awaiting_phone":
++            _update_session_reply(cur, session, "awaiting_phone", reply)
++            _assistant_outbox_add(outbox, sender, PROMPT_ASK_PHONE)
++            return handled(session["id"])
++        return False
++    return False
++
++
+ def _require_wa4_intake(entry):
+     # The database stamps provenance at insertion. Commercial origin is independent.
+     key = entry.get("message_id")
+@@ -751,6 +1188,7 @@
+         ({_lookup_key('name')}={key} OR {_lookup_key('commercial_name')}={key}) AS literal,
+         regexp_replace(coalesce(phone,''),'[^0-9]','','g') AS digits
+         FROM contacts WHERE active AND contact_type='cliente'
++        AND COALESCE(metadata->>'wa4_technical_customer','false') <> 'true'
+         AND ({_lookup_key('name')} IN ({key},{key}) OR
+              {_lookup_key('commercial_name')} IN ({key},{key}))
+         LIMIT 2 FOR SHARE""", (name,name,literal,literal,name,literal,name,literal)).fetchall()
+@@ -807,13 +1245,13 @@
+     return result
+ 
+ 
+-def _guard_list(cur, entry, customer, items, lines, allow_repeat=False):
++def _guard_list(cur, entry, customer, items, lines, allow_repeat=False, customer_key=None):
+     totals = {}
+     for item, (quantity, _, price) in zip(items, lines, strict=True):
+         key = str(item.product_id), int(price * 100)
+         totals[key] = totals.get(key, 0) + quantity
+     shape = sorted((sku, cents, qty) for (sku,cents),qty in totals.items())
+-    signature = _token_hash(json.dumps([str(customer), shape]))
++    signature = _token_hash(json.dumps([str(customer_key or customer), shape]))
+     cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (signature,))
+     if not allow_repeat and cur.execute("""SELECT 1 FROM customer_orders WHERE customer_id=%s
+         AND metadata->>'wa4_list_v1'=%s LIMIT 1""", (customer,signature)).fetchone():
+@@ -838,7 +1276,7 @@
+             (phone_number(sender) or sender, order_id))
+ 
+ 
+-def _register_text_order(cur, queue_id, selected_origin, operator, automatic=False, selected_payment=None, *, proof=None, pending_intake=False):
++def _register_text_order(cur, queue_id, selected_origin, operator, automatic=False, selected_payment=None, *, proof=None, pending_intake=False, assistant_outbox=None):
+     from .main import CustomerOrderIn, CustomerOrderItemIn, _create_customer_order, _wa4_linked
+     from . import operational_catalog
+ 
+@@ -870,8 +1308,14 @@
+         raise HTTPException(409, "Conferir entrada")
+     if operational_catalog.configured():
+         raise HTTPException(409, "Confira o pedido manualmente no catálogo operacional")
++    pending_customer = False
++    assistant_stage = None
++    assistant_candidates = []
++    matched_by = None
++    reported_name = _reported_customer_name(name)
+     if order_number:
+         customers = cur.execute(f"""SELECT id FROM contacts WHERE active AND contact_type='cliente'
++            AND COALESCE(metadata->>'wa4_technical_customer','false')<>'true'
+             AND (({_lookup_key('name')}={_lookup_key('%s')} OR
+                   {_lookup_key('commercial_name')}={_lookup_key('%s')})
+                  AND (%s::text IS NULL OR
+@@ -880,7 +1324,18 @@
+         if len(customers) != 1:
+             raise HTTPException(409, "Confira o cliente no cadastro. O nome precisa identificar um único cliente ativo.")
+     else:
+-        customers = _customer_for_list(cur, name, customer_phone)
++        if automatic and not pending_intake:
++            resolution = _resolve_wa4_customer(cur, name, customer_phone)
++            assistant_candidates = resolution.get("candidates") or []
++            if resolution["status"] in {"phone", "name"}:
++                customers = [resolution["customer"]]
++                matched_by = resolution["status"]
++            else:
++                customers = [_technical_customer(cur)]
++                pending_customer = True
++                assistant_stage = "ambiguous" if resolution["status"] == "ambiguous" else "not_found"
++        else:
++            customers = _customer_for_list(cur, name, customer_phone)
+         resolved = _list_products(cur, lines)
+     items = []
+     for number, (quantity, description, price) in enumerate(lines, 1):
+@@ -902,8 +1357,11 @@
+         else:
+             items.append(CustomerOrderItemIn(product_name=description, quantity=quantity, unit_price=price))
+     if not order_number:
++        guard_key = (f"pending:{_normalize_customer_key(reported_name)}"
++                     if pending_customer else None)
+         signature = _guard_list(cur, entry, customers[0]["id"], items, lines,
+-                                allow_repeat=_is_admin_test_sender(entry["sender"]))
++                                allow_repeat=_is_admin_test_sender(entry["sender"]),
++                                customer_key=guard_key)
+         product_ids = sorted({str(item.product_id) for item in items if item.product_id})
+         current_prices = {
+             row["id"]: row["price"] for row in cur.execute("""SELECT id,price,name,sku,product_code FROM products
+@@ -971,12 +1429,44 @@
+     order = _create_customer_order(payload, operator, connection=cur, **flags)
+     cur.execute("""UPDATE customer_orders SET metadata=coalesce(metadata,'{}'::jsonb)
+         || jsonb_build_object('wa4_list_v1',%s::text) WHERE id=%s""", (signature, order["id"]))
++    if pending_customer:
++        reported_phone_value = customer_phone or "Não informado"
++        cur.execute("""UPDATE customer_orders SET customer_name_snapshot=%s, customer_phone_snapshot=%s,
++            customer_commercial_name_snapshot=NULL,
++            metadata=coalesce(metadata,'{}'::jsonb) || jsonb_build_object(
++              'wa4_pending_customer',true,'wa4_reported_name',%s::text,
++              'wa4_reported_phone',%s::text,'wa4_pending_reason',%s::text,
++              'wa4_sender',%s::text,'wa4_sender_id',%s::text) WHERE id=%s""",
++            (reported_name, reported_phone_value, reported_name, customer_phone,
++             assistant_stage, entry["sender"], entry["sender"], order["id"]))
++        order["customer_name_snapshot"] = reported_name
++        order["customer_phone_snapshot"] = reported_phone_value
++        order["customer_commercial_name_snapshot"] = None
+     if pending_intake:
+         return {"order_id": order["id"], "queue_id": queue_id}
+     _confirm_paid_print_order(cur, order, payment, operator, automatic, queue_id)
+     _mark_admin_test_order(cur, order["id"], entry["sender"])
+     entry.update(order_id=order["id"], sale_origin=origin)
+     _save_coupon_snapshot(cur, entry, operator)
++    if automatic and assistant_outbox is not None:
++        if pending_customer:
++            _create_assistant_session(cur, entry["sender"], queue_id, order["id"],
++                                      reported_name, customer_phone, assistant_stage,
++                                      None, assistant_candidates, PROMPT_NOT_FOUND, assistant_outbox)
++        elif matched_by == "name" and not _contact_is_verified(customers[0]):
++            last4 = re.sub(r"[^0-9]", "", str(customers[0].get("phone") or ""))[-4:]
++            prompt = PROMPT_CONFIRM_CLIENT.format(name=customers[0]["name"], last4=last4 or "----")
++            _create_assistant_session(cur, entry["sender"], queue_id, order["id"],
++                                      reported_name, customer_phone, "confirm_client",
++                                      customers[0]["id"], assistant_candidates, prompt, assistant_outbox)
++        elif matched_by in {"phone", "name"}:
++            _add_contact_alias(cur, customers[0]["id"], "nome", reported_name)
++            if matched_by == "phone":
++                _mark_contact_verified(cur, customers[0]["id"], entry["sender"])
++                if customer_phone:
++                    _add_contact_alias(cur, customers[0]["id"], "telefone", customer_phone)
++            _relink_pending_orders_for_customer(
++                cur, entry["sender"], customers[0], reported_name, customer_phone, order["id"])
+     return {"order_id": order["id"], "queue_id": queue_id}
+ 
+ 
+@@ -1068,8 +1558,44 @@
+     return conn.execute("SELECT pg_try_advisory_xact_lock(%s)", (RECEIVER_SYNC_LOCK,)).fetchone()[0]
+ 
+ 
++def _dispatch_assistant_outbox(limit=20):
++    rows = []
++    with _db() as conn:
++        with conn.cursor(row_factory=dict_row) as cur:
++            with conn.transaction():
++                cur.execute("""UPDATE wa4_assistant_outbox SET status='pending', updated_at=now()
++                    WHERE status='sending' AND updated_at < now() - interval '2 minutes'""")
++                cur.execute("""UPDATE wa4_assistant_outbox SET status='failed',
++                    last_error='expirada sem envio', updated_at=now()
++                    WHERE status='pending' AND created_at <= now() - interval '20 minutes'""")
++                rows = cur.execute("""SELECT id,sender,chat_id,text,attempts FROM wa4_assistant_outbox
++                    WHERE status='pending' ORDER BY id LIMIT %s FOR UPDATE SKIP LOCKED""",
++                    (limit,)).fetchall()
++                for row in rows:
++                    cur.execute("""UPDATE wa4_assistant_outbox SET status='sending',
++                        attempts=attempts+1, updated_at=now() WHERE id=%s""", (row["id"],))
++            for row in rows:
++                try:
++                    waha_get("/api/sendText", RECEIVER_HOST, post=True, payload={
++                        "session": SESSION, "chatId": row["chat_id"], "text": row["text"]})
++                    with conn.transaction():
++                        cur.execute("""UPDATE wa4_assistant_outbox SET status='sent',
++                            sent_at=now(), last_error=NULL, updated_at=now() WHERE id=%s""",
++                            (row["id"],))
++                except Exception as exc:
++                    attempts = int(row["attempts"] or 0) + 1
++                    with conn.transaction():
++                        cur.execute("""UPDATE wa4_assistant_outbox SET status=%s,
++                            last_error=%s, updated_at=now() WHERE id=%s""",
++                            ("failed" if attempts >= 5 else "pending",
++                             type(exc).__name__, row["id"]))
++                    logger.warning("Falha ao enviar mensagem do assistente WA4: %s", type(exc).__name__)
++    return len(rows)
++
++
+ def synchronize_messages(*, receive_only=False):
+     """Poll WAHA independently of the open UI and deduplicate with message IDs."""
++    effective_receive_only = bool(receive_only)
+     with _db() as lock_conn, lock_conn.transaction():
+         locked = _try_receiver_lock(lock_conn)
+         if not locked:
+@@ -1077,6 +1603,13 @@
+         with lock_conn.cursor(row_factory=dict_row) as cur:
+             effective_receive_only = bool(receive_only) or not collection_assistant_enabled(cur)
+         result = _collect_locked(lock_conn, effective_receive_only)
++    if isinstance(result, dict):
++        result.pop("_assistant_outbox", None)
++    if not effective_receive_only:
++        try:
++            _dispatch_assistant_outbox()
++        except Exception:
++            logger.exception("Falha ao despachar mensagens do assistente WA4")
+     if result.pop("_invalidate", False):
+         from .main import _invalidate_product_caches
+         _invalidate_product_caches()
+@@ -1369,6 +1902,7 @@
+                                  (config.retention_days,)).fetchone()["ts"]
+         inserted = 0
+         registered = False
++        outbox = []
+         has_boundary = cur.execute("SELECT to_regclass('public.wa4_activation') AS t").fetchone()["t"] is not None
+         starts = {r["sender"]:r["started_at"].timestamp() for r in cur.execute(
+             "SELECT sender,started_at FROM wa4_activation WHERE used_at IS NULL FOR UPDATE").fetchall()} if has_boundary else {}
+@@ -1401,6 +1935,18 @@
+             if keys_ready and cur.execute("SELECT 1 FROM print_agent_expired_keys WHERE digest=%s",
+                                           (hashlib.sha256(row[0].encode()).digest(),)).fetchone():
+                 continue
++            if not receive_only:
++                if cur.execute("SELECT 1 FROM wa4_assistant_messages WHERE message_id=%s",
++                               (row[0],)).fetchone():
++                    continue
++                try:
++                    parse_text_order(row[2])
++                    is_order_message = True
++                except HTTPException:
++                    is_order_message = False
++                if not is_order_message and _handle_assistant_reply(
++                        cur, row[1], row[2], outbox, now_timestamp, message_id=row[0]):
++                    continue
+             entry = cur.execute("""INSERT INTO print_agent_queue
+                 (message_id,sender,message_text,suggested_order_number,message_occurred_at)
+                 VALUES (%s,%s,%s,%s,%s) ON CONFLICT (message_id) DO NOTHING RETURNING id""", row).fetchone()
+@@ -1468,7 +2014,7 @@
+                 with conn.transaction():
+                     registered = bool(_register_text_order(
+                         cur, entry["id"], None, "Agente WhatsApp 4", automatic=True, proof=proof,
+-                        selected_payment=selected_payment)) or registered
++                        selected_payment=selected_payment, assistant_outbox=outbox)) or registered
+             except HTTPException as exc:
+                 if exc.status_code not in {404, 409, 422}:
+                     raise
+@@ -1501,7 +2047,13 @@
+                     cursor_revision=c.xmin::text,cursor_time=c.updated_at,watermark=c.last_timestamp
+                     FROM public.print_agent_receiver_sync_state c
+                     WHERE p.sender=c.sender AND p.sender=%s""",(sender,))
+-    return {"_invalidate": registered, "numbered_only": restricted, "ready": True, "connected": True, "busy": False, "inserted": inserted,
++        for item in outbox:
++            cur.execute("""INSERT INTO wa4_assistant_outbox(sender,chat_id,text)
++                VALUES (%s,%s,%s)""",
++                (item.get("sender") or str(item.get("chat_id") or "").split("@")[0],
++                 item.get("chat_id"), item.get("text")))
++    return {"_invalidate": registered, "_assistant_outbox": outbox,
++            "numbered_only": restricted, "ready": True, "connected": True, "busy": False, "inserted": inserted,
+             "redacted": redacted, "bot_numbers": bots, "checked": checked, "failed": failed,
+             "truncated_senders": truncated}
+ 
+@@ -1727,9 +2279,13 @@
+                            (queue_id,)).fetchone():
+             raise HTTPException(404, "Pedido vinculado não encontrado")
+         return cur.execute("""SELECT id,name,phone FROM contacts WHERE contact_type='cliente' AND active
++            AND COALESCE(metadata->>'wa4_technical_customer','false') <> 'true'
+             AND nullif(trim(phone),'') IS NOT NULL AND (name ILIKE %s OR commercial_name ILIKE %s OR
+-                (%s <> '' AND regexp_replace(phone, '[^0-9]', '', 'g') LIKE %s))
+-            ORDER BY name,id LIMIT 20""", (f"%{term}%", f"%{term}%", digits, f"%{digits}%")).fetchall()
++                (%s <> '' AND regexp_replace(phone, '[^0-9]', '', 'g') LIKE %s)
++                OR EXISTS (SELECT 1 FROM contact_aliases a WHERE a.contact_id=contacts.id AND
++                    (a.value ILIKE %s OR (%s <> '' AND regexp_replace(a.value,'[^0-9]','','g') LIKE %s))))
++            ORDER BY name,id LIMIT 20""",
++            (f"%{term}%", f"%{term}%", digits, f"%{digits}%", f"%{term}%", digits, f"%{digits}%")).fetchall()
+ 
+ 
+ @router.post("/queue/{queue_id}/customer")
+@@ -1749,6 +2305,7 @@
+             raise HTTPException(409, "Edite o cliente antes de emitir o cupom ou confirmar o pedido")
+         customer = cur.execute("""SELECT id,name,phone,commercial_name FROM contacts
+             WHERE id=%s AND contact_type='cliente' AND active AND nullif(trim(phone),'') IS NOT NULL
++              AND COALESCE(metadata->>'wa4_technical_customer','false') <> 'true'
+             FOR SHARE""", (payload.customer_id,)).fetchone()
+         if not customer:
+             raise HTTPException(404, "Selecione um cliente ativo com celular")
+--- a/static/store-panel.js
++++ b/static/store-panel.js
+@@ -60,7 +60,7 @@
+ }
+ 
+ function customerDirectoryRows(customers) {
+-  return customers.map(customer => `<tr><td>${esc(customer.customer_code ?? '—')}</td><td>${esc(customer.name)}</td><td>${esc(customer.commercial_name || '—')}</td><td>${esc(customer.phone)}</td><td>${esc(customer.email || '—')}</td><td>${esc(({active:'Ativo',blocked:'Bloqueado',archived:'Arquivado'})[customer.lifecycle_status] || (customer.active ? 'Ativo' : 'Arquivado'))}</td><td><div class="customer-row-actions">${customer.active && window.panelAuth?.can('customers:update') ? `<button class="secondary small-button customer-block-button" type="button" title="Bloquear cliente" aria-label="Bloquear cliente" onclick="customerLifecycleForm('${esc(customer.id)}','block')">⛔</button><button class="secondary small-button" type="button" onclick="customerForm('${customer.id}')">Editar</button>` : ''}<button class="primary small-button" type="button" onclick="openCustomerOperations('${customer.id}')">Detalhes</button></div></td></tr>`).join('');
++  return customers.map(customer => `<tr><td>${esc(customer.customer_code ?? '—')}</td><td>${esc(customer.name)}</td><td>${esc(customer.commercial_name || '—')}</td><td>${esc(customer.phone)}</td><td>${esc(customer.email || '—')}</td><td>${esc(({active:'Ativo',blocked:'Bloqueado',archived:'Arquivado',merged:'Mesclado'})[customer.lifecycle_status] || (customer.active ? 'Ativo' : 'Arquivado'))}</td><td><div class="customer-row-actions">${customer.active && window.panelAuth?.can('customers:update') ? `<button class="secondary small-button customer-block-button" type="button" title="Bloquear cliente" aria-label="Bloquear cliente" onclick="customerLifecycleForm('${esc(customer.id)}','block')">⛔</button><button class="secondary small-button" type="button" onclick="customerForm('${customer.id}')">Editar</button><button class="secondary small-button" type="button" onclick="mergeCustomerDialog('${customer.id}',this)">Mesclar</button>` : ''}<button class="primary small-button" type="button" onclick="openCustomerOperations('${customer.id}')">Detalhes</button></div></td></tr>`).join('');
+ }
+ 
+ async function openCustomerOperations(customerId) {
+@@ -68,8 +68,10 @@
+     const customer = await customerById(customerId, true);
+     if (!customer) throw new Error('Cliente não encontrado');
+     const name = esc(customer.name);
+-    const status = ({active:'Ativo',blocked:'Bloqueado',archived:'Arquivado'})[customer.lifecycle_status] || (customer.active ? 'Ativo' : 'Arquivado');
++    const status = ({active:'Ativo',blocked:'Bloqueado',archived:'Arquivado',merged:'Mesclado'})[customer.lifecycle_status] || (customer.active ? 'Ativo' : 'Arquivado');
+     const id = esc(customer.id);
++    const aliases = Array.isArray(customer.aliases) ? customer.aliases : [];
++    const aliasText = aliases.length ? aliases.map(a => `${a.kind === 'telefone' ? 'Telefone' : a.kind === 'comercial' ? 'Comercial' : 'Nome'}: ${esc(a.value)}`).join(' · ') : '—';
+     const action = (permission, label, handler, primary = false) => window.panelAuth?.can(permission)
+       ? `<button class="${primary ? 'primary' : 'secondary'}" type="button" onclick="${handler}">${label}</button>` : '';
+     const actions = [
+@@ -77,11 +79,13 @@
+       customer.active && action('orders:create','Iniciar novo pedido',`startCustomerOrder('${id}',this)`,true),
+       customer.active && action('returns:create','Devolução ou troca',`startCustomerReturn('${id}',this)`),
+       customer.active && action('customers:update','Alterar cadastro',`editCustomerFromOperations('${id}',this)`),
++      customer.active && action('customers:update','Mesclar cliente',`mergeCustomerDialog('${id}',this)`),
+       customer.active && action('customers:update','Bloquear',`customerLifecycleForm('${id}','block')`),
+       customer.active && action('customers:update','Arquivar',`customerLifecycleForm('${id}','archive')`),
+-      !customer.active && action('customers:update','Reativar',`customerLifecycleForm('${id}','reactivate')`,true)
++      customer.lifecycle_status === 'merged' && customer.merged_into && action('customers:update','Desfazer mesclagem',`rollbackCustomerMerge('${esc(customer.merged_into)}','${id}',this)`),
++      !customer.active && customer.lifecycle_status !== 'merged' && action('customers:update','Reativar',`customerLifecycleForm('${id}','reactivate')`,true)
+     ].filter(Boolean).join('');
+-    modal(`Cliente: ${name}`, `<p class="sub">Código ${esc(customer.customer_code)} · ${esc(status)} · WhatsApp ${esc(customer.phone || '—')}</p><p class="sub">Loja: ${esc(customer.commercial_name || '—')} · E-mail: ${esc(customer.email || '—')}</p><p class="sub">Endereço: ${esc(customer.address || '—')}</p><p class="sub">Informações adicionais: ${esc(customer.notes || '—')}</p>${customer.lifecycle_reason ? `<p class="sub">Motivo da situação: ${esc(customer.lifecycle_reason)}</p>` : ''}<p class="sub">As alterações do cadastro valem para os próximos pedidos e para o reconhecimento das mensagens do WhatsApp 4; os pedidos já registrados mantêm o histórico da época.</p><div class="customer-operations-actions">${actions}</div>`);
++    modal(`Cliente: ${name}`, `<p class="sub">Código ${esc(customer.customer_code)} · ${esc(status)} · WhatsApp ${esc(customer.phone || '—')}</p><p class="sub">Loja: ${esc(customer.commercial_name || '—')} · E-mail: ${esc(customer.email || '—')}</p><p class="sub">Endereço: ${esc(customer.address || '—')}</p><p class="sub">Informações adicionais: ${esc(customer.notes || '—')}</p><p class="sub">Aliases de reconhecimento: ${aliasText}</p>${customer.lifecycle_reason ? `<p class="sub">Motivo da situação: ${esc(customer.lifecycle_reason)}</p>` : ''}<p class="sub">As alterações do cadastro valem para os próximos pedidos e para o reconhecimento das mensagens do WhatsApp 4; os pedidos já registrados mantêm o histórico da época.</p><div class="customer-operations-actions">${actions}</div>`);
+   } catch (error) { showToast(error.message); }
+ }
+ 
+@@ -127,6 +131,93 @@
+   } catch (error) { if (!origin || origin.isConnected) showToast(error.message); }
+ }
+ 
++async function rollbackCustomerMerge(primaryId, secondaryId, button) {
++  if (!confirm('Desfazer a mesclagem deste cliente? Os pedidos, créditos, sessões e aliases copiados voltarão para o cadastro secundário.')) return;
++  try {
++    await api(`/api/customers/${encodeURIComponent(primaryId)}/merge/${encodeURIComponent(secondaryId)}/rollback`, { method: 'PUT', body: JSON.stringify({}) });
++    const origin = button?.closest('.modal-back');
++    if (origin) origin.remove();
++    showToast('Mesclagem desfeita; vínculos restaurados.');
++    refreshCustomerDirectory();
++    await openCustomerOperations(secondaryId);
++  } catch (error) { showToast(error.message); }
++}
++
++async function mergeCustomerDialog(primaryId, button) {
++  const origin = button?.closest('.modal-back') || null;
++  try {
++    const primary = await customerById(primaryId, true);
++    if (!primary) { showToast('Cliente não encontrado. Atualize a lista.'); return; }
++    modal(`Mesclar cliente em ${esc(primary.name)}`, `<div data-merge-dialog="1">
++      <p class="sub"><b>Cliente principal:</b> ${esc(primary.name)} · ${esc(primary.phone || '—')} · código ${esc(primary.customer_code ?? '—')}</p>
++      <p class="sub">Selecione o cliente que será incorporado a este. Pedidos, créditos, garantias, devoluções e aliases serão transferidos para o principal; o secundário fica inativo/mesclado e o histórico é preservado.</p>
++      <form onsubmit="mergeCustomerSearch(event,'${esc(primaryId)}')"><label class="field-label">Buscar por telefone, nome, loja ou código<input class="input" name="search" required minlength="2" maxlength="120" autocomplete="off" placeholder="Ex.: 12988887777 ou nome da loja"></label><div class="toolbar"><button class="secondary" type="submit">Buscar cliente</button></div></form>
++      <div data-merge-results></div>
++      <div data-merge-preview></div>
++      <p role="status" data-merge-feedback></p>
++    </div>`);
++    const dialog = document.querySelector('.modal-back:last-child');
++    if (dialog) dialog._mergeOrigin = origin;
++  } catch (error) { showToast(error.message); }
++}
++
++function showMergePreview(dialog, primaryId, candidate) {
++  const box = dialog.querySelector('[data-merge-preview]');
++  const feedback = dialog.querySelector('[data-merge-feedback]');
++  if (!box || !feedback) return;
++  const aliases = (Array.isArray(candidate.aliases) ? candidate.aliases : [])
++    .map(a => `${a.kind === 'telefone' ? 'Telefone' : a.kind === 'comercial' ? 'Comercial' : 'Nome'}: ${a.value}`).join(' · ') || '—';
++  box.innerHTML = `<div style="margin-top:10px;padding:10px;border:1px solid #b7c4cf;border-radius:5px;background:#f8fafc">
++    <h4 style="margin:0 0 6px">Confirmar mesclagem</h4>
++    <p class="sub"><b>Secundário:</b> ${esc(candidate.name)} · ${esc(candidate.phone || '—')}${candidate.commercial_name ? ` · ${esc(candidate.commercial_name)}` : ''} · código ${esc(candidate.customer_code ?? '—')}</p>
++    <p class="sub"><b>Aliases incorporados:</b> ${esc(aliases)}</p>
++    <p class="sub"><b>Vínculos:</b> ${Number(candidate.orders_count || 0)} pedido(s) · ${Number(candidate.credits_count || 0)} lançamento(s) de crédito</p>
++    <p class="sub">Depois o cliente secundário fica inativo e passa a ser reconhecido pelo cliente principal.</p>
++    <div class="toolbar"><button type="button" class="primary" data-merge-confirm>Confirmar mesclagem</button><button type="button" class="secondary" data-merge-cancel>Cancelar</button></div>
++  </div>`;
++  box.querySelector('[data-merge-cancel]').onclick = () => { box.innerHTML = ''; };
++  const confirmButton = box.querySelector('[data-merge-confirm]');
++  confirmButton.onclick = async () => {
++    if (!confirm(`Confirmar a mesclagem de ${candidate.name} no cliente principal? O histórico será preservado e o secundário ficará inativo.`)) return;
++    confirmButton.disabled = true;
++    feedback.textContent = 'Mesclando…';
++    try {
++      await api(`/api/customers/${encodeURIComponent(primaryId)}/merge`, { method: 'PUT', body: JSON.stringify({ secondary_id: candidate.id }) });
++      const origin = dialog._mergeOrigin;
++      dialog.remove();
++      if (origin?.isConnected) origin.remove();
++      showToast('Clientes mesclados com sucesso.');
++      refreshCustomerDirectory();
++      await openCustomerOperations(primaryId);
++    } catch (error) {
++      feedback.textContent = error.message;
++      confirmButton.disabled = false;
++    }
++  };
++}
++
++async function mergeCustomerSearch(event, primaryId) {
++  event.preventDefault();
++  const form = event.target;
++  const dialog = form.closest('.modal-back');
++  const box = dialog?.querySelector('[data-merge-results]');
++  const feedback = dialog?.querySelector('[data-merge-feedback]');
++  const term = String(new FormData(form).get('search') || '').trim();
++  if (!dialog || !box || !feedback) return;
++  if (term.length < 2) { feedback.textContent = 'Informe pelo menos 2 caracteres.'; return; }
++  box.innerHTML = '<p class="sub">Buscando…</p>';
++  feedback.textContent = '';
++  dialog.querySelector('[data-merge-preview]').innerHTML = '';
++  try {
++    const results = await api('/api/customers/merge-candidates?' + new URLSearchParams({ search: term, exclude_id: primaryId }));
++    if (!results.length) { box.innerHTML = '<p class="sub">Nenhum cliente encontrado.</p>'; return; }
++    box.innerHTML = results.map((c, index) => `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:6px 0;padding:7px;border:1px solid #d4dce1;border-radius:4px;background:#fff"><div><b>${esc(c.name)}</b> · ${esc(c.phone || '—')}${c.commercial_name ? ` · ${esc(c.commercial_name)}` : ''}<br><small class="sub">Código ${esc(c.customer_code ?? '—')} · ${Number(c.orders_count || 0)} pedido(s) · ${Number(c.credits_count || 0)} crédito(s)</small></div><button type="button" class="secondary" data-merge-pick="${index}">Selecionar</button></div>`).join('');
++    box.querySelectorAll('[data-merge-pick]').forEach(button => {
++      button.onclick = () => showMergePreview(dialog, primaryId, results[Number(button.dataset.mergePick)]);
++    });
++  } catch (error) { box.innerHTML = ''; feedback.textContent = error.message; }
++}
++
+ function renderCustomers() {
+   const create = window.panelAuth?.can('customers:create') ? '<button class="primary" type="button" onclick="customerForm()">Novo cliente</button>' : '';
+   return `<div class="shell"><section class="card"><div class="toolbar products-heading"><h2>Clientes</h2></div><form id="customer-directory-search" class="toolbar customer-directory-search" onsubmit="event.preventDefault();loadCustomerDirectory(this,false)"><label class="field-label">Buscar cliente<input class="input" type="search" name="search" id="customer-search" maxlength="180" autocomplete="off" placeholder="Código, nome, WhatsApp, e-mail ou loja" oninput="clearCustomerDirectory(this.form)"></label><button class="secondary" type="submit">Buscar</button>${create}<button class="secondary" type="button" onclick="loadCustomerDirectory(this.form,true)">Ver todos</button></form><p class="sub product-count" id="customer-directory-count" role="status"></p><div id="customer-directory-results"></div></section></div>`;
+--- a/static/index.html
++++ b/static/index.html
+@@ -396,7 +396,7 @@
+   <script src="/static/product-records.js?rev=20261216-integrado1"></script>
+   <script src="/static/orders-panel.js?rev=ficha-cliente-coleta-20270101"></script>
+   <script src="/static/returns-panel.js?rev=20261206-escolha-credito"></script>
+-  <script src="/static/store-panel.js?rev=ficha-cliente-coleta-20270101"></script>
++  <script src="/static/store-panel.js?rev=merge-rollback-wa4-20270101"></script>
+   <script src="/static/inventory-panel.js?rev=20261206-paginas"></script>
+   <script src="/static/sales-workbench.js?rev=20261216-integrado1"></script>
+   <script src="/static/sales-catalog-layout.js?rev=20261206-alinha-controles"></script>
