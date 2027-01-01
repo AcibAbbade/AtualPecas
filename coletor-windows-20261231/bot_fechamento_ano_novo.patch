@@ -1,0 +1,184 @@
+--- a/atual_saudacoes.py
++++ b/atual_saudacoes.py
+@@ -1,5 +1,8 @@
+ 
++import json as _json
++import os as _os
+ import re
++import time as _time
+ from datetime import datetime, time as datetime_time
+ from zoneinfo import ZoneInfo
+ 
+@@ -38,6 +41,147 @@
+     )
+ 
+ 
++_FECHAMENTOS_KEY = "bot_fechamentos_programados_v1"
++_FECHAMENTOS_CACHE = {"valor": None, "em": 0.0}
++_PROGRAMA_MSG_CACHE = {"id": None, "valor": "", "em": 0.0}
++_FECHAMENTOS_TTL = 60.0
++
++
++def _dsn_local():
++    dsn = _os.environ.get("DATABASE_URL", "")
++    pwpath = "/run/secrets/db-password"
++    if dsn and _os.path.exists(pwpath):
++        try:
++            import urllib.parse as _up
++            _p = _up.urlparse(dsn)
++            _pw = open(pwpath, encoding="utf-8").read().strip()
++            dsn = "%s://painel:%s@%s:%s%s" % (
++                _p.scheme, _pw, _p.hostname, _p.port, _p.path,
++            )
++        except Exception:
++            pass
++    return dsn
++
++
++def fechamentos_programados():
++    """Fechamentos (feriados/férias) configurados em app_settings, cache 60s."""
++    agora_ts = _time.time()
++    cache = _FECHAMENTOS_CACHE
++    if cache["valor"] is not None and agora_ts - cache["em"] < _FECHAMENTOS_TTL:
++        return cache["valor"]
++    itens = []
++    dsn = _dsn_local()
++    if dsn:
++        try:
++            import psycopg2
++            conn = psycopg2.connect(dsn, connect_timeout=3)
++            try:
++                with conn.cursor() as cur:
++                    cur.execute(
++                        "SELECT valor FROM app_settings WHERE chave = %s",
++                        (_FECHAMENTOS_KEY,),
++                    )
++                    linha = cur.fetchone()
++                valor = linha[0] if linha else ""
++                data = _json.loads(valor) if valor else {}
++                brutos = data.get("fechamentos") if isinstance(data, dict) else []
++                if isinstance(brutos, list):
++                    itens = [item for item in brutos if isinstance(item, dict)]
++            finally:
++                conn.close()
++        except Exception:
++            itens = cache["valor"] if isinstance(cache["valor"], list) else []
++    cache["valor"] = itens
++    cache["em"] = agora_ts
++    return itens
++
++
++def _parse_momento_fechamento(valor):
++    if isinstance(valor, datetime):
++        momento = valor
++    else:
++        texto = str(valor or "").strip()
++        if not texto:
++            return None
++        if texto.endswith("Z"):
++            texto = texto[:-1] + "+00:00"
++        momento = datetime.fromisoformat(texto)
++    if momento.tzinfo is None:
++        momento = momento.replace(tzinfo=FUSO)
++    return momento.astimezone(FUSO)
++
++
++def fechamento_ativo(agora_local=None):
++    """Retorna o fechamento programado ativo no momento informado, ou None."""
++    if agora_local is None:
++        momento = agora()
++    else:
++        try:
++            momento = _parse_momento_fechamento(agora_local)
++        except (TypeError, ValueError):
++            momento = None
++    if momento is None:
++        return None
++    for item in fechamentos_programados():
++        try:
++            inicio = _parse_momento_fechamento(item.get("inicio"))
++            fim = _parse_momento_fechamento(item.get("fim"))
++        except (TypeError, ValueError):
++            continue
++        if inicio is not None and fim is not None and inicio <= momento < fim:
++            return item
++    return None
++
++
++def _mensagem_programa_fechamento(programa_id):
++    """Mensagem original configurada no programa promocional (cache 60s)."""
++    if programa_id in (None, ""):
++        return ""
++    try:
++        pid = int(programa_id)
++    except (TypeError, ValueError):
++        return ""
++    agora_ts = _time.time()
++    cache = _PROGRAMA_MSG_CACHE
++    if cache["id"] == pid and agora_ts - cache["em"] < _FECHAMENTOS_TTL:
++        return cache["valor"]
++    texto = ""
++    dsn = _dsn_local()
++    if dsn:
++        try:
++            import psycopg2
++            conn = psycopg2.connect(dsn, connect_timeout=3)
++            try:
++                with conn.cursor() as cur:
++                    cur.execute(
++                        "SELECT message_text FROM promotional_programs WHERE id = %s",
++                        (pid,),
++                    )
++                    linha = cur.fetchone()
++                texto = str(linha[0] or "").strip() if linha else ""
++            finally:
++                conn.close()
++        except Exception:
++            if cache["id"] == pid:
++                return cache["valor"]
++            return ""
++    cache["id"] = pid
++    cache["valor"] = texto
++    cache["em"] = agora_ts
++    return texto
++
++
++def aviso_fechamento(agora_local=None):
++    """Aviso para feriado/férias: prioriza a mensagem promocional configurada."""
++    item = fechamento_ativo(agora_local)
++    if not item:
++        return ""
++    texto = _mensagem_programa_fechamento(item.get("programa_id"))
++    if not texto:
++        texto = str(item.get("aviso") or "").strip()
++    return texto
++
++
+ def periodo_atual():
+     hora = agora().hour
+ 
+--- a/waha.py
++++ b/waha.py
+@@ -456,6 +456,13 @@
+ 
+ 
+ def _aviso_loja(momento):
++    try:
++        from modules.atual_saudacoes import aviso_fechamento
++        fechamento = aviso_fechamento(momento)
++        if fechamento:
++            return fechamento
++    except Exception:
++        pass
+     dia = momento.weekday()
+     minuto = momento.hour * 60 + momento.minute
+     if dia < 6:
+@@ -548,6 +555,8 @@
+     from modules.atual_saudacoes import AVISO_FORA_HORARIO
+     corpo = corpo.replace(AVISO_FORA_HORARIO, "").strip()
+     aviso = _aviso_loja(_agora_loja())
++    if aviso and aviso.strip() and aviso.strip() in corpo:
++        aviso = ""
+     partes = [abertura, aviso]
+     if _AVISO_PEDIDO.get():
+         partes.append(_AVISO_PEDIDO.get())

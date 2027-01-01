@@ -121,3 +121,7 @@ docker compose -p atual-pecas-basic \
 
 ---
 *Documento gerado em 31/12/2026 — fonte de verdade do estado funcional do bot-api.*
+
+## Atualização 01/01/2027 — fechamento programado (Ano Novo)
+- Aviso de fechamento agora considera `app_settings.bot_fechamentos_programados_v1`; entre 01/01 00:00 e 04/01 00:00 BRT o bot envia a mensagem promocional original do programa #1 (“Fechamento Ano Novo”: fechado 1º e 2 de janeiro; retorno 4 de janeiro em horário normal) em vez de “Voltamos hoje às 8h30!”.
+- Alterados `modules/atual_saudacoes.py` e `modules/waha.py` (mesmos binds documentados acima); `atual-pecas-basic-bot-api-1` reiniciado e validado nas 3 sessões por prévia, sem envio real. Ver `BOT_FECHAMENTO_ANO_NOVO_20270101.md`.
