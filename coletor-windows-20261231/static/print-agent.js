@@ -32,7 +32,7 @@ async function configureWindowsPrinter(dialog) {
   const root=dialog.querySelector('[data-win-config]');
   const find=name=>root.querySelector('[data-'+name+']');
   const listBox=find('collector-list'), statusEl=find('collector-status');
-  const feedback=find('collector-feedback'), pauseBtn=find('collector-pause'), scanBtn=find('collector-scan'), sender=find('training-sender');
+  const feedback=find('collector-feedback'), pauseBtn=find('collector-pause'), scanBtn=find('collector-scan'), sender=find('training-sender'), alertEl=find('collector-alert');
   const manualList=find('manual-list'), manualFeedback=find('manual-feedback'), manualIp=find('manual-ip'), manualName=find('manual-name'), manualForm=find('manual-ip-form');
   let data=null;
   const ADMIN_TEST_SENDER='5512988974666';
@@ -56,6 +56,17 @@ async function configureWindowsPrinter(dialog) {
         ?`${stations.filter(s=>s.online).length} computador(es) online. Escolha uma impressora abaixo para ativar o coletor.`
         :'Nenhum computador com o agente conectado. Baixe o agente no computador que tem a impressora USB.';
     }
+    const selectedOnline=Boolean(selectedStation?.online);
+    if(active && selection.station && !selectedOnline){
+      alertEl.hidden=false;
+      alertEl.textContent=`Coletor sem comunicação${selectedStation?` — ${selectedStation.label||selectedStation.station}`:''}: os cupons ficam aguardando a reconexão. Pedidos e baixas continuam sendo registrados.`;
+    } else if(active && !selection.station){
+      alertEl.hidden=false;
+      alertEl.textContent='Nenhum coletor ativo configurado. Escolha uma impressora abaixo para ativar a impressão automática.';
+    } else {
+      alertEl.hidden=true;
+      alertEl.textContent='';
+    }
     pauseBtn.disabled=!selection.station||selection.mode==='paused';
     if(!stations.length){
       listBox.innerHTML='<p class="pa-note">Nenhum computador conectado. Use <b>Baixar agente Windows</b>, extraia o ZIP e execute <b>INSTALAR.cmd</b> no computador da impressora.</p>';
@@ -68,15 +79,23 @@ async function configureWindowsPrinter(dialog) {
       const online=Boolean(station.online);
       const stationSelected=Boolean(selection.station&&String(selection.station)===String(station.station));
       const badges=`<span class="collector-pill ${online?'online':'offline'}">${online?'online':'sem comunicação'}</span>${stationSelected?`<span class="collector-pill active">${active?'coletor ativo':'coletor pausado'}</span>`:''}`;
+      const testInfo=data?.test_print&&String(data.test_print.station)===String(station.station)?data.test_print:null;
+      const testLabels={pending:'Teste solicitado; aguardando o computador retirar…',claimed:'Teste enviado ao computador; aguardando confirmação…',done:'Teste de impressão concluído',failed:'Falha no teste de impressão',expired:'Teste expirou sem resposta do computador'};
+      const testBusy=Boolean(testInfo&&['pending','claimed'].includes(testInfo.status));
+      const testStatus=testInfo?`<p class="pa-note collector-test test-${safe(testInfo.status)}"><b>Teste de impressão:</b> ${safe(testLabels[testInfo.status]||testInfo.status)}${testInfo.result?` · ${safe(testInfo.result)}`:''}</p>`:'';
       const rows=printers.length?printers.map((p,index)=>{
         const isCurrent=active&&stationSelected&&selection.name===p.name&&selection.port===p.port;
         const isDefault=p.kind==='spooler'&&p.default;
         const disabled=!online||p.offline||isCurrent;
+        const testDisabled=!online||p.offline||testBusy;
         const text=isCurrent?'Em uso':isDefault?'Usar padrão do Windows':'Usar esta impressora';
-        return `<div class="collector-printer${isCurrent?' active':''}"><div><b>${safe(p.name)}</b> · ${safe(p.port)} <small class="pa-note">(${kindLabel(p)}${isDefault?' · Padrão do Windows':''}${p.offline?' · offline':''})</small></div><button type="button" data-use-printer="${index}" data-station="${safe(station.station)}" ${disabled?'disabled':''}>${text}</button></div>`;
+        return `<div class="collector-printer${isCurrent?' active':''}"><div><b>${safe(p.name)}</b> · ${safe(p.port)} <small class="pa-note">(${kindLabel(p)}${isDefault?' · Padrão do Windows':''}${p.offline?' · offline':''})</small></div><div class="collector-actions"><button type="button" data-use-printer="${index}" data-station="${safe(station.station)}" ${disabled?'disabled':''}>${text}</button><button type="button" data-test-printer="${index}" data-station="${safe(station.station)}" ${testDisabled?'disabled':''}>Testar impressão</button></div></div>`;
       }).join(''):'<p class="pa-note">Nenhuma impressora física detectada neste computador.</p>';
       const diag=station.diagnostics?`<p class="pa-note">Último status: ${safe(station.diagnostics)}</p>`:'';
-      return `<article class="collector-card${stationSelected?' active':''}"><b>${stationName}</b>${badges}<p class="pa-note">Padrão do Windows: ${defaultPrinter?safe(defaultPrinter.name+' · '+defaultPrinter.port):'não detectado'}</p>${diag}${rows}</article>`;
+      const checks=Array.isArray(station.checks)?station.checks:[];
+      const okCount=checks.filter(c=>c.status==='ok').length;
+      const checksMarkup=`<details class="collector-diag"><summary>Diagnóstico de pré-requisitos (${okCount}/${checks.length} ok)</summary>${checks.length?`<ul>${checks.map(c=>`<li class="chk-${safe(c.status)}"><b>${safe(c.label)}:</b> ${safe(c.detail)}</li>`).join('')}</ul>`:'<p class="pa-note">O computador ainda não enviou o diagnóstico.</p>'}${station.environment?`<details><summary>Ambiente técnico</summary><pre>${safe(station.environment)}</pre></details>`:''}</details>`;
+      return `<article class="collector-card${stationSelected?' active':''}"><b>${stationName}</b>${badges}<p class="pa-note">Padrão do Windows: ${defaultPrinter?safe(defaultPrinter.name+' · '+defaultPrinter.port):'não detectado'}</p>${testStatus}${diag}${checksMarkup}${rows}</article>`;
     }).join('');
     listBox.querySelectorAll('[data-use-printer]').forEach(button=>{
       button.onclick=async()=>{
@@ -94,6 +113,25 @@ async function configureWindowsPrinter(dialog) {
           await printAgentApi('printer/windows','PUT',{mode,station:station.station,name:p.name,port:p.port,width:42,kind:p.kind});
           feedback.textContent='Computador coletor atualizado. Somente este computador imprimirá.';
           await load();
+        }catch(error){feedback.textContent=error.message;button.disabled=false;}
+      };
+    });
+    listBox.querySelectorAll('[data-test-printer]').forEach(button=>{
+      button.onclick=async()=>{
+        const station=stations.find(s=>String(s.station)===String(button.dataset.station));
+        const printers=(station?.printers||[]).filter(p=>!virtual(p));
+        const p=printers[Number(button.dataset.testPrinter)];
+        if(!station||!p)return;
+        if(!confirm(`Enviar um cupom TESTE em 2 vias para ${p.name} · ${p.port} em ${station.label||station.station}? Nenhum pedido ou estoque será alterado.`))return;
+        button.disabled=true;
+        feedback.textContent='Solicitando teste de impressão ao computador…';
+        try{
+          await printAgentApi('printer/windows/test-print','POST',{station:station.station,name:p.name,port:p.port,kind:p.kind});
+          feedback.textContent='Teste solicitado. Aguardando o computador confirmar a impressão…';
+          await load();
+          setTimeout(()=>{load().catch(()=>{});},2500);
+          setTimeout(()=>{load().catch(()=>{});},6000);
+          setTimeout(()=>{load().catch(()=>{});},12000);
         }catch(error){feedback.textContent=error.message;button.disabled=false;}
       };
     });
@@ -243,9 +281,22 @@ async function openPrintAgent({queueOnly = false, pending = false, initialPane =
           .print-agent [data-win-config] .collector-pill.online{background:#d8f3df;color:#1d5f31}
           .print-agent [data-win-config] .collector-pill.offline{background:#f5dddd;color:#7a2525}
           .print-agent [data-win-config] .collector-pill.active{background:#31556c;color:#fff}
+          .print-agent [data-win-config] .pa-alert{padding:9px 11px;border:1px solid #b84a4a;border-radius:4px;background:#fde8e8;color:#7a1f1f;font-weight:700}
+          .print-agent [data-win-config] .collector-actions{display:flex;flex-wrap:wrap;gap:6px}
+          .print-agent [data-win-config] .collector-diag{margin:8px 0;padding:7px;border:1px solid #cfd8dd;border-radius:4px;background:#f7fafc}
+          .print-agent [data-win-config] .collector-diag ul{margin:6px 0 0;padding-left:20px;line-height:1.45}
+          .print-agent [data-win-config] .collector-diag pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;margin:6px 0 0}
+          .print-agent [data-win-config] .chk-ok{color:#1d5f31}
+          .print-agent [data-win-config] .chk-warn{color:#7a5a13}
+          .print-agent [data-win-config] .chk-fail{color:#8a1f1f;font-weight:700}
+          .print-agent [data-win-config] .chk-info{color:#31556c}
+          .print-agent [data-win-config] .collector-test{border-left:3px solid #9ba4a9;padding-left:8px}
+          .print-agent [data-win-config] .collector-test.test-done{border-color:#6aa57a;color:#1d5f31}
+          .print-agent [data-win-config] .collector-test.test-failed,.print-agent [data-win-config] .collector-test.test-expired{border-color:#b84a4a;color:#7a1f1f}
         </style>
         <h3>Computador coletor</h3>
         <p data-collector-status class="pa-status" role="status">Consultando computadores…</p>
+        <p class="pa-alert" data-collector-alert role="alert" hidden></p>
         <p class="pa-note">Escolha o computador e a impressora que vão imprimir automaticamente os cupons. Só o coletor ativo imprime; os demais ficam em espera e podem assumir com um clique.</p>
         <div class="pa-actions"><button type="button" data-collector-download>Baixar agente Windows</button><button type="button" data-collector-reload>Atualizar computadores</button><button type="button" data-collector-pause>Pausar impressão</button></div>
         <p role="status" data-collector-feedback></p>

@@ -24,6 +24,13 @@ class Device(BaseModel):
     hardware_id: str = Field(default="", max_length=260)
 
 
+class TestPrintResult(BaseModel):
+    id: str = Field(min_length=1, max_length=80)
+    station: UUID
+    ok: bool = False
+    detail: str = Field(default="", max_length=600)
+
+
 class Inventory(BaseModel):
     station: UUID
     printers: list[Device] = Field(max_length=80)
@@ -31,6 +38,7 @@ class Inventory(BaseModel):
     agent_version: str = Field(default="", max_length=40)
     diagnostics: str = Field(default="", max_length=1000)
     environment: str = Field(default="", max_length=8000)
+    test_print_result: TestPrintResult | None = None
 
 
 class Selection(BaseModel):
@@ -107,6 +115,7 @@ def validate(selection, stations, now=None):
 
 def notify(cur, payload):
     report = payload.model_dump(mode='json')
+    report.pop('test_print_result', None)
     now = datetime.now(timezone.utc).timestamp()
     report['seen'] = now
     stations = collectors(cur, now)

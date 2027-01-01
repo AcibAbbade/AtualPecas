@@ -63,3 +63,8 @@
 - Pedido **195** (id 135, Eduardo Teodoro, R$ 125,00) foi recebido automaticamente do 666, criado como pago/admin_test, com baixa de estoque e cupom impresso em 2 vias; registro do pedido → `native_print_spooled` em ~2,6 s.
 - Aba WhatsApp 4 removida da tela de configurações; fila mostra status do coletor automático; duplicatas de teste não aparecem mais na fila/pendências; `_test_senders` corrigido; agente v20261231.14 ignora erros transitórios 502/503/504 no diagnóstico.
 - Ver `AUDITORIA_COLETOR_WA4_20261231.md`.
+
+## Nota 01/01/2027 — cancelamento geral vs. cancelamento do teste 666
+- O cancelamento geral de pedido no painel (`PATCH /api/orders/{id}/status` com `status='cancelado'`) agora exige a mesma **senha do Financeiro**, validada no servidor; pedidos pagos continuam pelo fluxo de devolução. Ver `CANCELAMENTO_PEDIDOS_SENHA_FINANCEIRO.md`.
+- O botão **Cancelar teste (estornar estoque)** do admin 666 continua usando o endpoint próprio `POST /api/print-agent/queue/{queue_id}/cancel-admin-test` com reversão de estoque, sem alterar esta regra.
+- Agente Windows atualizado para **v20261231.15** (melhorias preventivas em `MELHORIAS_PREVENTIVAS_20270101.md`).

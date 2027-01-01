@@ -1,4 +1,4 @@
-# Coletor Windows — Deploy, operação e rollback (v20261231.14)
+# Coletor Windows — Deploy, operação e rollback (v20261231.15)
 
 ## Arquitetura
 - Agente PowerShell instalado em cada PC Windows candidato em `%LOCALAPPDATA%\AtualPecas\Agente` (agente.ps1, config.json, station.txt).
@@ -9,6 +9,7 @@
   - **Baixar agente Windows** (ZIP com INSTALAR.cmd; instala/atualiza uma vez),
   - **Atualizar computadores**,
   - **Usar como coletor** / **Usar padrão do Windows** (define o computador/impressora ativo),
+  - **Testar impressão** (cupom TESTE em 2 vias, sem pedido/estoque, somente na impressora escolhida),
   - **Pausar impressão**.
 - Trocar de computador coletor = clicar no botão do novo computador/impressora no painel. O agente antigo continua reportando inventário, mas para de retirar cupons porque a estação selecionada/revisão não confere (`/native/next` retorna 409); o novo assume imediatamente.
 - O agente imprime em processo filho isolado com tempo limite (20 s); candidatos: impressora selecionada e fallback automático entre **COM serial** e **fila do Windows** (ex.: COM3 ↔ MP-4200 TH / Bematech_COM3:). Em falha registra diagnóstico e envia `accepted=false` (needs_review).
@@ -61,7 +62,7 @@ Cópias versionadas neste diretório: `print_agent.py`, `windows_collector.py`, 
   - via **COM3 serial** (Bematech MP-4200 TH, 115200 8N1);
   - via **impressora padrão do Windows** (`MP-4200 TH`, porta `Bematech_COM3:`) — botão/estado `mode=default`.
 - Após cada teste, banco restaurado (metadata do pedido 183, fila id=3, eventos > 175, audit events nativos) e conferido; seleção/cadastro do coletor preservados.
-- Auto-atualização testada de `.2 → .3 → .4 → .5 → .6 → .7 → .8 → .9 → .10 → .11 → .12` sem ação no notebook.
+- Auto-atualização testada de `.2 → .3 → .4 → .5 → .6 → .7 → .8 → .9 → .10 → .11 → .12 → .14 → .15` sem ação no notebook.
 - Observação: após o Windows instalar o driver Bematech (`bematech-usbcom`), foi necessário um ciclo de energia/reconexão USB uma vez para o dispositivo voltar a responder; o agente tem fallback COM ↔ fila do Windows e diagnóstico no painel.
 
 ## Diagnóstico exibido no painel
@@ -71,6 +72,16 @@ Cópias versionadas neste diretório: `print_agent.py`, `windows_collector.py`, 
 
 ## Rede/IP (v20261231.14)
 - Ver `IMPRESSORAS_REDE_IP.md`: busca TCP 9100 no agente (`wa4_windows_scan_request_v1`) + cadastro manual (`wa4_windows_manual_network_printers_v1`), impressão TCP 9100 (sem fallback para outra impressora), backup `/home/backups/atualpecas/network-manual-ip-20270101/`.
+
+## Melhorias preventivas (v20261231.15)
+- Ver `MELHORIAS_PREVENTIVAS_20270101.md`: botão **Testar impressão** (`POST /printer/windows/test-print`, `wa4_windows_test_print_v1`), alerta destacado de coletor offline, polling adaptativo (`poll_seconds` 2/4/8/15 s; coletor ativo 2 s), diagnóstico de pré-requisitos (SYS/SPOOLER/TEMP no ambiente + checks no backend/UI).
+- Backup: `/home/backups/atualpecas/preventive-20270101/`.
+- Rollback: restaurar `print_agent.py.before`, `windows_collector.py.before`, `static/print-agent.js.before` e `static/print-agent-windows.ps1.before` do backup no container do painel, `chown 1000:1000` e reiniciar somente `atual-pecas-basic-panel-primary-1`; opcionalmente remover `wa4_windows_test_print_v1` de `app_settings`. Manter versão correspondente em `AGENT_VERSION`/`$script:AgentVersion`.
+
+## Cancelamento de pedidos com senha do Financeiro (v20261231.15)
+- Ver `CANCELAMENTO_PEDIDOS_SENHA_FINANCEIRO.md`: `PATCH /api/orders/{id}/status` com `status='cancelado'` exige `finance_password` (hash/senha do Financeiro, bloqueio de 5 tentativas/15 min, auditoria `order_cancelled_with_finance_password`).
+- Arquivos: `/app/app/main.py` e `/app/app/static/orders-panel.js`; patch versionado neste diretório em `panel_order_cancel_finance.patch`.
+- Backup/rollback: `/home/backups/atualpecas/order-cancel-finance-20270101/` (`main.py.before`, `orders-panel.js.before`); copiar os `.before` ao container, `chown 1000:1000` e reiniciar somente o painel.
 
 ## Acentuação (v20261231.7)
 - Cada via envia `ESC t 04` (seleciona CP860 — Portuguese) antes do corpo e codifica o texto em CP860. A impressora inicia em CP850; sem o comando, `Balcão`/`ã`/`ç` saem trocados.

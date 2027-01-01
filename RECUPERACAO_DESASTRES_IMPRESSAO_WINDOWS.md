@@ -244,11 +244,17 @@ Os agentes Windows reconectam em ~4 s e se auto-atualizam se a versão do script
 - `.7` — leitura UTF-8 explícita das respostas JSON no PowerShell 5.1.
 - `.8` — cabeçalho centralizado (tentativa com `ESC a`) / instabilidade observada.
 - `.9` — título centralizado por 5 espaços + linha em branco; `ESC a` ainda presente no cabeçalho → gerou dois quadradinhos.
-- **`.10` (atual)** — remoção total de `ESC a`; todo o cabeçalho centralizado por espaços em 42 colunas; título 2x2 com 5 espaços + linha em branco; acentuação UTF-8+CP860 validada; **1365 bytes / SHA-256 `d5758dce4b37b560ec73d5064fbeba27cf8c04b35f40c90f790395ae7be52ae1`**.
+- `.10` — remoção total de `ESC a`; todo o cabeçalho centralizado por espaços em 42 colunas; título 2x2 com 5 espaços + linha em branco; acentuação UTF-8+CP860 validada; **1365 bytes / SHA-256 `d5758dce4b37b560ec73d5064fbeba27cf8c04b35f40c90f790395ae7be52ae1`**.
+- `.11`/`.12` — correções de fila/parser/admin 666 e polling rápido.
+- `.13` — busca de impressoras de rede TCP 9100 e impressão direta TCP 9100.
+- `.14` — cadastro manual de IP:porta no painel e sincronização com o agente.
+- **`.15` (atual)** — **Testar impressão** por impressora, alerta de coletor offline, polling adaptativo (2/4/8/15 s; coletor ativo 2 s), diagnóstico de pré-requisitos (Windows/PowerShell, Spooler, pasta temporária, USB/driver, fila, rede/IP). Layout do cupom permanece 1365 bytes/`d5758dce…`. Ver `MELHORIAS_PREVENTIVAS_20270101.md`.
+- Cancelamento de pedidos: protegido pela senha do Financeiro (v20261231.15, `main.py`/`orders-panel.js`); ver `CANCELAMENTO_PEDIDOS_SENHA_FINANCEIRO.md` e backup `/home/backups/atualpecas/order-cancel-finance-20270101/`.
 
 ## 11. Contatos de emergência / onde olhar primeiro
 - Status painel: `GET http://127.0.0.1:8089/health` (no servidor) ou `https://atual.cloudhoster.app/painel-operacional/`.
-- Diagnóstico do coletor: painel → **Agente de impressão → Computador coletor** (`Último status` por computador) e `app_settings.wa4_windows_collectors_v1`.
+- Diagnóstico do coletor: painel → **Agente de impressão → Computador coletor** (`Último status`, **Diagnóstico de pré-requisitos** e **Ambiente técnico** por computador) e `app_settings.wa4_windows_collectors_v1`.
+- Teste de impressão: botão **Testar impressão** no cartão de cada impressora física (cupom TESTE 2 vias sem pedido/estoque); estado em `app_settings.wa4_windows_test_print_v1`.
 - Log do agente no PC: `%LOCALAPPDATA%\AtualPecas\Agente\agente.log`.
 - Logs do painel: `docker logs --since 10m atual-pecas-basic-panel-primary-1`.
 - Backups: `/home/backups/atualpecas/coletor-windows-panel-20261231/`.

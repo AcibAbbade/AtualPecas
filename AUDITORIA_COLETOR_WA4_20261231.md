@@ -1,6 +1,6 @@
 # Auditoria e Melhorias do Coletor WhatsApp 4 — 31/12/2026
 
-**Versão final:** agente Windows **v20261231.14**, painel `atual-pecas-basic`  
+**Versão final:** agente Windows **v20261231.15**, painel `atual-pecas-basic` (histórico de auditoria até v20261231.14; melhorias v20261231.15 em `MELHORIAS_PREVENTIVAS_20270101.md` e cancelamento com senha do Financeiro em `CANCELAMENTO_PEDIDOS_SENHA_FINANCEIRO.md`)  
 **Escopo:** tela de configurações do agente de impressão, fila WA4, admin de testes 666, cancelamento com estoque, latência e correções de falhas.
 
 ## 1. Mudanças de interface (painel)
@@ -37,7 +37,7 @@
 - **Endpoints (admin via proxy):** `/printer/windows`, `/wa4-review`, `/queue?wa4=true&pending=true`, `/queue?wa4=true` → **200**; duplicatas ocultas (ids 127/129/130 fora da fila; 38 pendências restantes legítimas).
 - **Parser/PowerShell:** parse OK; cupom v20261231.10/12 continua **1365 bytes**, SHA-256 `d5758dce4b37b560ec73d5064fbeba27cf8c04b35f40c90f790395ae7be52ae1` (sem `ESC a`).
 - **Pedidos reais admin 666:** pedido **193** (id 131), **194** (id 134, repetição permitida) e **195** (id 135, automático em produção) criados como `pronto`, `admin_test=true`, `paid_print_stock_applied=true`, cupons em 2 vias `spooled`; id 135 foi processado automaticamente e impresso **~2,6 s após o registro do pedido**.
-- **Auto-atualização:** notebook atualizou sozinho `.10 → .11 → .12`; `version=20261231.14` no painel e `DIAG` limpo.
+- **Auto-atualização:** notebook atualizou sozinho `.10 → .11 → .12 → .14`; `version=20261231.15` no painel (notebook ficou offline antes de aplicar .15) e `DIAG` limpo.
 - **Banco:** testes transacionais com rollback (pedido/estoque/reversão) confirmaram estoque `20→19→20` sem resíduos.
 
 ## 4. Documentação e versionamento

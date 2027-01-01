@@ -1,0 +1,107 @@
+--- a/main.py
++++ b/main.py
+@@ -2369,6 +2369,7 @@
+ class CustomerOrderStatusIn(BaseModel):
+     status: Literal["solicitado", "confirmado", "separando", "pronto", "entregue", "cancelado"]
+     description: str | None = Field(default=None, max_length=1000)
++    finance_password: str | None = Field(default=None, max_length=256)
+ 
+ 
+ class OrderReservationSettingsIn(BaseModel):
+@@ -7278,12 +7279,14 @@
+ 
+ 
+ @app.patch("/api/orders/{order_id}/status")
+-def set_customer_order_status(order_id: UUID, payload: CustomerOrderStatusIn):
++def set_customer_order_status(order_id: UUID, payload: CustomerOrderStatusIn, request: Request):
+     expire_order_reservations()
+     with db() as conn:
+-        order = conn.execute("SELECT id,status,reservation_status,metadata FROM customer_orders WHERE id=%s FOR UPDATE", (order_id,)).fetchone()
++        order = conn.execute("SELECT id,order_number,status,reservation_status,metadata FROM customer_orders WHERE id=%s FOR UPDATE", (order_id,)).fetchone()
+         if not order:
+             raise HTTPException(status_code=404, detail="Pedido não encontrado")
++        if payload.status == "cancelado":
++            _verify_finance_password_for_action(conn, request, payload.finance_password, action="o cancelamento do pedido")
+         _guard_wa4(conn, order_id, order["metadata"])
+         old_status = order["status"]
+         if payload.status == old_status:
+@@ -7319,6 +7322,13 @@
+                        VALUES (%s,'reserva_liberada','Reserva liberada pelo cancelamento do pedido',%s::jsonb)""",
+                     (order_id, json.dumps({"released_items": released})),
+                 )
++            conn.execute(
++                """INSERT INTO audit_events(event_type,entity_type,entity_id,payload)
++                   VALUES ('order_cancelled_with_finance_password','customer_order',%s,%s::jsonb)""",
++                (order_id, json.dumps({"order_number": order["order_number"], "old_status": old_status,
++                                       "actor": print_agent.actor(request), "finance_password_verified": True,
++                                       "description": payload.description})),
++            )
+         conn.execute(
+             """INSERT INTO customer_order_events(order_id,event_type,old_status,new_status,description)
+                VALUES (%s,'status_alterado',%s,%s,%s)""",
+@@ -12100,6 +12110,22 @@
+       THEN panel_finance_attempts.failure_count+1 ELSE 1 END,last_failure=now()''', (principal,))
+ 
+ 
++def _verify_finance_password_for_action(conn, request: Request, password: str | None, *, action: str):
++    """Reuse the finance password hash, attempt limit and lockout for sensitive order actions."""
++    if not password:
++        raise HTTPException(status_code=422, detail=f"Informe a senha do financeiro para autorizar {action}")
++    principal = _statistics_principal(request)
++    _finance_check_attempts(conn, principal)
++    row = conn.execute('SELECT password_hash FROM panel_finance_security WHERE singleton FOR SHARE').fetchone()
++    if not row or not row['password_hash']:
++        raise HTTPException(status_code=409, detail='Crie primeiro a senha do financeiro')
++    if not verify_password(password, row['password_hash'], min_length=8):
++        _finance_failure(conn, principal)
++        conn.commit()
++        raise HTTPException(status_code=403, detail='Senha do financeiro inválida')
++    conn.execute('DELETE FROM panel_finance_attempts WHERE principal_digest=%s', (principal,))
++
++
+ @app.get("/api/admin/finance/credits")
+ def search_finance_credits(request: Request, search: str = Query("", max_length=120),
+                            positive: bool = False, offset: int = Query(0, ge=0)):
+--- a/static/orders-panel.js
++++ b/static/orders-panel.js
+@@ -608,19 +608,36 @@
+ }
+ 
+ function openCancelOrder(orderId, orderNumber) {
+-  modal(`Cancelar pedido ${orderNumber}`, `<p>O pedido será marcado como cancelado, o histórico será preservado e as reservas ativas serão liberadas. Pedido com pagamento confirmado deve seguir pelo fluxo de devolução.</p><form onsubmit="submitOrderCancellation(event,'${orderId}')"><label class="field-label">Motivo / observação (opcional)<textarea class="input" name="description" maxlength="1000" rows="2" placeholder="Informe o motivo, se necessário"></textarea></label><div class="order-checkout-actions"><button class="primary" type="submit">Confirmar cancelamento</button><button class="secondary" type="button" onclick="this.closest('.modal-back').remove()">Manter pedido</button></div></form>`);
++  modal(`Cancelar pedido ${orderNumber}`, `<p>O pedido será marcado como cancelado, o histórico será preservado e as reservas ativas serão liberadas. Pedido com pagamento confirmado deve seguir pelo fluxo de devolução.</p><form onsubmit="submitOrderCancellation(event,'${orderId}')"><label class="field-label">Motivo / observação (opcional)<textarea class="input" name="description" maxlength="1000" rows="2" placeholder="Informe o motivo, se necessário"></textarea></label><label class="field-label">Senha do Financeiro<input class="input" type="password" name="finance_password" minlength="1" maxlength="256" autocomplete="off" required></label><p class="sub">Use a mesma senha do Financeiro. Após 5 tentativas incorretas em 15 minutos o cancelamento fica bloqueado temporariamente.</p><p class="sub" data-cancel-error role="alert" hidden></p><div class="order-checkout-actions"><button class="primary" type="submit">Confirmar cancelamento</button><button class="secondary" type="button" onclick="this.closest('.modal-back').remove()">Manter pedido</button></div></form>`);
+ }
+ 
+ async function submitOrderCancellation(event, orderId) {
+   event.preventDefault();
+-  const description = String(new FormData(event.currentTarget).get('description') || '').trim() || null;
++  const form = event.currentTarget;
++  const data = new FormData(form);
++  const description = String(data.get('description') || '').trim() || null;
++  const financePassword = String(data.get('finance_password') || '');
++  const errorBox = form.querySelector('[data-cancel-error]');
++  const submitButton = form.querySelector('button[type="submit"]');
++  if (errorBox) { errorBox.hidden = true; errorBox.textContent = ''; }
++  if (!financePassword) {
++    if (errorBox) { errorBox.hidden = false; errorBox.textContent = 'Informe a senha do financeiro.'; }
++    return;
++  }
++  if (submitButton) submitButton.disabled = true;
+   try {
+-    await api(`/api/orders/${encodeURIComponent(orderId)}/status`, { method: 'PATCH', body: JSON.stringify({ status: 'cancelado', description }) });
++    await api(`/api/orders/${encodeURIComponent(orderId)}/status`, { method: 'PATCH', body: JSON.stringify({ status: 'cancelado', description, finance_password: financePassword }) });
+     document.querySelector('.modal-back')?.remove();
+     showToast('Pedido cancelado; o histórico foi mantido e as reservas foram liberadas.');
+     await render();
+     await openOrder(orderId);
+-  } catch (error) { showToast(error.message); }
++  } catch (error) {
++    if (errorBox) { errorBox.hidden = false; errorBox.textContent = error.message; }
++    else showToast(error.message);
++    const passwordField = form.querySelector('input[name="finance_password"]');
++    if (passwordField) { passwordField.value = ''; passwordField.focus(); }
++    if (submitButton) submitButton.disabled = false;
++  }
+ }
+ 
+ async function confirmOrderDispatch(orderId) {

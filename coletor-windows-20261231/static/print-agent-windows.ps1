@@ -13,7 +13,7 @@ if ($ResultFile) { try { [IO.File]::WriteAllText($ResultFile, 'INICIADO') } catc
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$script:AgentVersion = '20261231.14'
+$script:AgentVersion = '20261231.15'
 $script:ScriptPath = $PSCommandPath
 if (-not $script:ScriptPath) { $script:ScriptPath = $MyInvocation.MyCommand.Path }
 if (-not $script:ScriptPath) { $script:ScriptPath = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Definition) 'agente.ps1' }
@@ -445,7 +445,11 @@ $script:BaseUrl = ''
 $script:RawPrinterLoaded = $false
 $script:LastDiagnostic = ''
 $script:LastEnvironment = ''
+$script:LastEnvAt = [DateTime]::MinValue
 $script:LoopCount = 0
+$script:AdaptivePollSeconds = 2
+$script:LastTestPrintId = ''
+$script:PendingTestResult = $null
 
 function LogLine([string]$message) {
   try {
@@ -471,7 +475,7 @@ function ApiCall([string]$method, [string]$path, $body = $null) {
   $request.Timeout = 15000
   $request.ReadWriteTimeout = 15000
   $request.Accept = 'application/json'
-  $request.UserAgent = 'AtualPecasAgente/20261231.7'
+  $request.UserAgent = 'AtualPecasAgente/20261231.15'
   if ($script:Headers -and $script:Headers.ContainsKey('Authorization')) {
     $request.Headers['Authorization'] = [string]$script:Headers['Authorization']
   }
@@ -719,6 +723,24 @@ function Invoke-PrintIsolated([byte[]]$bytes, $candidates) {
 function GetEnvironmentReport {
   $lines = @()
   try {
+    $psv = [string]$PSVersionTable.PSVersion
+    $os = ([System.Environment]::OSVersion.VersionString) -replace '\|', '/'
+    $arch = if ([Environment]::Is64BitOperatingSystem) { '64bit' } else { '32bit' }
+    $lines += ('SYS|ps=' + $psv + '|os=' + $os + '|arch=' + $arch + '|user=' + [string]$env:USERNAME + '|machine=' + [string]$env:COMPUTERNAME)
+  } catch { $lines += ('SYS_ERRO|' + $_.Exception.Message) }
+  try {
+    $sp = Get-Service -Name Spooler -ErrorAction Stop
+    $lines += ('SPOOLER|status=' + [string]$sp.Status + '|start=' + [string]$sp.StartType)
+  } catch { $lines += ('SPOOLER_ERRO|' + $_.Exception.Message) }
+  try {
+    $probe = Join-Path ([IO.Path]::GetTempPath()) ('atualpecas_probe_' + [guid]::NewGuid().ToString('N') + '.tmp')
+    [IO.File]::WriteAllText($probe, 'ok')
+    $probeText = [IO.File]::ReadAllText($probe)
+    Remove-Item -Force -LiteralPath $probe -ErrorAction SilentlyContinue
+    $writable = ($probeText -eq 'ok')
+    $lines += ('TEMP|writable=' + [string]$writable + '|path=' + [IO.Path]::GetTempPath())
+  } catch { $lines += ('TEMP|writable=False|erro=' + ($_.Exception.Message -replace '\|', '/')) }
+  try {
     $ports = [IO.Ports.SerialPort]::GetPortNames()
     $lines += ('PORTNAMES|' + ($ports -join ','))
   } catch { $lines += ('PORTNAMES_ERRO|' + $_.Exception.Message) }
@@ -794,6 +816,21 @@ function Invoke-NetworkScanChild {
   return $out
 }
 
+function Invoke-TestPrint($testPrint) {
+  if (-not $testPrint -or -not $testPrint.payload) { throw 'solicitacao de teste sem payload' }
+  $target = [ordered]@{
+    name = [string]$testPrint.name
+    port = [string]$testPrint.port
+    kind = [string]$testPrint.kind
+    default = $false
+    offline = $false
+    hardware_id = ''
+  }
+  $bytes = BuildCouponBytes $testPrint.payload
+  Invoke-PrintIsolated ([byte[]]$bytes) @($target)
+  return $target
+}
+
 function Invoke-SelfUpdate($response) {
   try {
     if (-not $response) { return $false }
@@ -858,6 +895,7 @@ $pollSeconds = 2
 if ($config.poll_seconds) { $pollSeconds = [int]$config.poll_seconds }
 if ($pollSeconds -lt 1) { $pollSeconds = 1 }
 if ($pollSeconds -gt 2) { $pollSeconds = 2 }
+$script:AdaptivePollSeconds = $pollSeconds
 $script:NetworkFile = Join-Path $script:ScriptDir 'network_printers.json'
 $script:ManualNetworkFile = Join-Path $script:ScriptDir 'manual_network_printers.json'
 $script:NetworkRequestFile = Join-Path $script:ScriptDir 'network_scan_request.txt'
@@ -908,8 +946,10 @@ while ($true) {
       }
       if (-not $existsNet) { $printers += $np }
     }
-    if (($script:LoopCount % 15) -eq 0) {
+    $nowDate = Get-Date
+    if (-not $script:LastEnvironment -or (($nowDate - $script:LastEnvAt).TotalSeconds -ge 60)) {
       try { $script:LastEnvironment = GetEnvironmentReport } catch { $script:LastEnvironment = 'ENV_ERRO: ' + $_.Exception.Message }
+      $script:LastEnvAt = $nowDate
     }
     $script:LoopCount++
     $inventory = [ordered]@{
@@ -919,9 +959,42 @@ while ($true) {
       diagnostics = $script:LastDiagnostic
       environment = $script:LastEnvironment
       printers = @($printers)
+      test_print_result = $script:PendingTestResult
     }
     $response = ApiCall 'POST' '/api/print-agent/native/windows' $inventory
+    if ($script:PendingTestResult) { $script:PendingTestResult = $null }
     if (Invoke-SelfUpdate $response) { exit 0 }
+    if ($response -and $response.poll_seconds) {
+      try {
+        $rp = [int]$response.poll_seconds
+        if ($rp -lt 2) { $rp = 2 }
+        if ($rp -gt 30) { $rp = 30 }
+        $script:AdaptivePollSeconds = $rp
+      } catch { }
+    }
+    if ($response -and $response.test_print -and $response.test_print.id) {
+      $tp = $response.test_print
+      $tpId = [string]$tp.id
+      if ($tpId -and $tpId -ne $script:LastTestPrintId) {
+        $script:LastTestPrintId = $tpId
+        LogLine ('Teste de impressao recebido id=' + $tpId + ' impressora=' + [string]$tp.name + ' ' + [string]$tp.port)
+        try {
+          $target = Invoke-TestPrint $tp
+          $script:PendingTestResult = [ordered]@{
+            id = $tpId
+            station = $station
+            ok = $true
+            detail = ('Teste impresso em ' + [string]$target.kind + ' ' + [string]$target.name + ' ' + [string]$target.port)
+          }
+          SetDiagnostic ('OK: teste de impressao impresso em ' + [string]$target.kind + ' ' + [string]$target.name + ' ' + [string]$target.port)
+        } catch {
+          $err = [string]$_.Exception.Message
+          $script:PendingTestResult = [ordered]@{ id = $tpId; station = $station; ok = $false; detail = $err }
+          SetDiagnostic ('ERRO teste de impressao: ' + $err)
+          try { $script:LastEnvironment = GetEnvironmentReport; $script:LastEnvAt = Get-Date } catch { }
+        }
+      }
+    }
     if ($response -and $response.scan_request) {
       $reqScan = [string]$response.scan_request
       if ($reqScan -and $reqScan -ne $script:LastScanRequest) {
@@ -1007,5 +1080,5 @@ while ($true) {
   } catch {
     LogLine ('Ciclo com erro: ' + $_.Exception.Message)
   }
-  if ($selectedHere) { Start-Sleep -Milliseconds 120 } else { Start-Sleep -Seconds $pollSeconds }
+  if ($selectedHere) { Start-Sleep -Milliseconds 120 } else { Start-Sleep -Seconds $script:AdaptivePollSeconds }
 }

@@ -1,7 +1,7 @@
 # Lições, prevenção e checklist anti-regressão — Coletor Windows / Cupom
 
 **Data:** 31/12/2026  
-**Versão final do agente:** `20261231.14`  
+**Versão final do agente:** `20261231.15`  
 **Escopo:** agente Windows (PowerShell) + endpoints nativos do painel + layout/codificação do cupom.
 
 > Este documento existe para que os problemas encontrados em 31/12/2026 **nunca mais aconteçam**.
@@ -35,6 +35,7 @@ A acentuação errada (`Balcão`/`ã`) pode ter **duas causas independentes**. A
    - Depois do CP860 (v20261231.6/7): 1373 bytes, SHA-256 `687789ee1fbfa64732661947f703f000375657b0133a22e074b79c4321f564fd`.
    - Depois do cabeçalho centralizado por hardware (v20261231.14): 1337 bytes, SHA-256 `f0bb87bc892c2cab37e71a83669c1ab5e66996bc3b1e1a84a58674997ac8854a` (v20261231.8); **v20261231.14:** 1349 bytes, SHA-256 `d9ce418e56b332863f8b1213706ae6119c9a178f391f21548e394dca6a772fa0`.
    - **v20261231.14 (sem `ESC a`; cabeçalho centralizado por espaços):** **1365 bytes**, SHA-256 `d5758dce4b37b560ec73d5064fbeba27cf8c04b35f40c90f790395ae7be52ae1`.
+   - **v20261231.15 (teste de impressão/diagnóstico/polling adaptativo):** layout inalterado; permanece **1365 bytes**, SHA-256 `d5758dce4b37b560ec73d5064fbeba27cf8c04b35f40c90f790395ae7be52ae1`.
    - O binário NÃO deve conter `1B 61` (`ESC a`); deve conter `1B 74 04` no início de cada via, título `"     ATUAL PECAS\n"` em 2x2 seguido de `\n` (linha em branco) e nome do cliente em CP860 (`Balcão` com `0x84`). Renderizador validado byte a byte contra o Python (`agent_readonly.py`).
 
 ## 3. Impressão robusta no Windows (o que já causou falha)

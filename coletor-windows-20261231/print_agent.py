@@ -31,9 +31,11 @@ from . import windows_collector as win
 router = APIRouter(prefix="/api/print-agent")
 logger = logging.getLogger(__name__)
 SESSION = "atual-04"
-AGENT_VERSION = "20261231.14"
+AGENT_VERSION = "20261231.15"
 NETWORK_SCAN_SETTING = "wa4_windows_scan_request_v1"
 NETWORK_MANUAL_SETTING = "wa4_windows_manual_network_printers_v1"
+TEST_PRINT_SETTING = "wa4_windows_test_print_v1"
+TEST_PRINT_TTL_SECONDS = 180
 RECEIVER_HOST = "waha"
 SETTING = "print_agent_settings"
 RECEIVER_SETTING = "print_agent_receiver"
@@ -1850,6 +1852,220 @@ class NetworkPrinterIn(BaseModel):
     label: str = Field(default="", max_length=120)
 
 
+class TestPrintIn(BaseModel):
+    station: UUID
+    name: str = Field(min_length=1, max_length=220)
+    port: str = Field(min_length=1, max_length=240)
+    kind: Literal["spooler", "serial", "network"]
+
+
+_VIRTUAL_PRINTER_RE = re.compile(r"pdf|xps|onenote|fax|portprompt|file:|nul:", re.I)
+
+
+def _test_print_public(data, now=None):
+    if not isinstance(data, dict) or not data.get("id"):
+        return None
+    out = {key: data.get(key) for key in (
+        "id", "station", "name", "port", "kind", "status", "requested_by",
+        "requested_at", "claimed_at", "completed_at", "result",
+    )}
+    current = datetime.now(timezone.utc).timestamp() if now is None else float(now)
+    try:
+        requested = datetime.fromisoformat(str(data.get("requested_at") or ""))
+        if requested.tzinfo is None:
+            requested = requested.replace(tzinfo=timezone.utc)
+        if (out.get("status") in {"pending", "claimed"}
+                and current - requested.timestamp() > TEST_PRINT_TTL_SECONDS):
+            out["status"] = "expired"
+            out["result"] = out.get("result") or "Sem resposta do computador coletor dentro do tempo limite"
+    except (ValueError, TypeError):
+        pass
+    return out
+
+
+def _adaptive_poll_seconds(cur, station, now):
+    selection = win.read(cur, win.SELECTION)
+    if (selection and selection.get("mode") != "paused"
+            and str(selection.get("station")) == str(station)):
+        return 2
+    online = sum(1 for report in win.collectors(cur, now).values() if win.recent(report, now))
+    if online <= 3:
+        return 2
+    if online <= 9:
+        return 4
+    if online <= 19:
+        return 8
+    return 15
+
+
+def _diag_pairs(rest):
+    values = {}
+    for token in str(rest or "").split("|"):
+        if "=" in token:
+            key, value = token.split("=", 1)
+            values[key.strip().lower()] = value.strip()
+    return values
+
+
+def _station_checks(report, now):
+    checks = []
+    def add(key, label, status, detail):
+        checks.append({"key": key, "label": label, "status": status, "detail": detail})
+
+    seen = float(report.get("seen") or 0)
+    online = win.recent(report, now)
+    if online:
+        age = max(0, int(now - seen)) if seen else 0
+        add("online", "Comunicação com o painel", "ok", f"Online (último contato há {age} s)")
+    else:
+        if seen:
+            add("online", "Comunicação com o painel", "fail",
+                f"Sem comunicação com o painel há {int(max(0, now - seen))} s. O cupom fica aguardando a reconexão.")
+        else:
+            add("online", "Comunicação com o painel", "fail", "O computador ainda não se conectou ao painel.")
+
+    version = str(report.get("agent_version") or "desconhecida")
+    if version == AGENT_VERSION:
+        add("agent", "Agente de impressão", "ok", f"Versão {version} compatível com o painel")
+    else:
+        add("agent", "Agente de impressão", "warn",
+            f"Versão {version}; o painel está na {AGENT_VERSION} e envia a atualização automaticamente ao reconectar.")
+
+    env_text = str(report.get("environment") or "")
+    by_tag = {}
+    for raw in env_text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        tag, _, rest = line.partition("|")
+        by_tag.setdefault(tag.upper(), []).append(rest)
+
+    sys_vals = {}
+    for rest in by_tag.get("SYS", []):
+        sys_vals.update(_diag_pairs(rest))
+    if sys_vals:
+        ps_version = sys_vals.get("ps", "")
+        match = re.match(r"(\d+)(?:\.(\d+))?", ps_version)
+        supported = bool(match and (int(match.group(1)) > 5 or (
+            int(match.group(1)) == 5 and int(match.group(2) or 0) >= 1)))
+        if supported:
+            add("powershell", "Windows e PowerShell", "ok",
+                f"PowerShell {ps_version} · {sys_vals.get('os', 'Windows')} · {sys_vals.get('arch', 'arquitetura não informada')}")
+        else:
+            add("powershell", "Windows e PowerShell", "fail",
+                f"PowerShell {ps_version or 'não informado'} abaixo do mínimo 5.1; instale uma versão compatível.")
+    else:
+        add("powershell", "Windows e PowerShell", "warn",
+            "Diagnóstico de Windows/PowerShell ainda não enviado. O agente atualizado coleta esse dado automaticamente.")
+
+    spooler_vals = {}
+    for rest in by_tag.get("SPOOLER", []):
+        spooler_vals.update(_diag_pairs(rest))
+    if spooler_vals:
+        sp_status = spooler_vals.get("status", "desconhecido")
+        if sp_status.lower() == "running":
+            add("spooler", "Serviço de impressão do Windows", "ok",
+                f"Spooler {sp_status} (início {spooler_vals.get('start', 'não informado')})")
+        else:
+            add("spooler", "Serviço de impressão do Windows", "fail",
+                f"Spooler {sp_status}; inicie o serviço Serviço de Impressão (Spooler) e tente novamente.")
+    else:
+        add("spooler", "Serviço de impressão do Windows", "warn",
+            "Serviço Spooler ainda não relatado pelo agente; atualize o agente para conferir este pré-requisito.")
+
+    temp_vals = {}
+    for rest in by_tag.get("TEMP", []):
+        temp_vals.update(_diag_pairs(rest))
+    if temp_vals:
+        if str(temp_vals.get("writable", "")).lower() == "true":
+            add("temp", "Pasta temporária gravável", "ok", "O agente consegue criar arquivos temporários para imprimir com segurança.")
+        else:
+            add("temp", "Pasta temporária gravável", "fail",
+                "A pasta temporária do Windows não permite gravação; verifique permissões ou espaço em disco.")
+    else:
+        add("temp", "Pasta temporária gravável", "warn",
+            "Teste de gravação da pasta temporária ainda não enviado pelo agente.")
+
+    printers = [p for p in (report.get("printers") or []) if isinstance(p, dict)]
+    physical = [p for p in printers
+                if not _VIRTUAL_PRINTER_RE.search(str(p.get("name") or "") + " " + str(p.get("port") or ""))]
+    serial = [p for p in physical if p.get("kind") == "serial"]
+    spoolers = [p for p in physical if p.get("kind") == "spooler"]
+    networks = [p for p in physical if p.get("kind") == "network"]
+    if not physical:
+        add("printers", "Impressoras detectadas", "fail",
+            "Nenhuma impressora física detectada. Conecte a impressora USB/rede e atualize o driver.")
+    else:
+        parts = []
+        if serial:
+            parts.append("USB/Serial: " + ", ".join(f"{p.get('name')} ({p.get('port')})" for p in serial))
+        if spoolers:
+            parts.append("Windows: " + ", ".join(str(p.get("name")) for p in spoolers))
+        if networks:
+            parts.append("Rede/IP: " + ", ".join(str(p.get("port")) for p in networks))
+        add("printers", "Impressoras detectadas", "ok", " · ".join(parts)[:500])
+
+    if serial:
+        problems = []
+        pnp_lines = by_tag.get("PNP", [])
+        for printer in serial:
+            port = str(printer.get("port") or "")
+            port_name = str(printer.get("name") or "")
+            matching = []
+            for rest in pnp_lines:
+                name_part, _, detail_part = rest.partition("|")
+                if (f"({port})" in name_part or port and re.search(r"\b" + re.escape(port) + r"\b", name_part)
+                        or port_name and port_name in name_part):
+                    matching.append(_diag_pairs(detail_part))
+            if not matching:
+                problems.append(f"{port_name or port}: porta não encontrada no PnP do Windows")
+                continue
+            detail = matching[0]
+            status = str(detail.get("status", "")).upper()
+            error_code = str(detail.get("err", "0"))
+            if status and status != "OK":
+                problems.append(f"{port_name or port}: dispositivo com status {status}")
+            if error_code not in {"", "0"}:
+                problems.append(f"{port_name or port}: erro de dispositivo {error_code} (ciclo de energia/reconexão USB pode resolver)")
+        if problems:
+            add("usb", "Porta USB / Serial", "fail", "; ".join(problems)[:500])
+        else:
+            add("usb", "Porta USB / Serial", "ok",
+                "Porta " + ", ".join(str(p.get("port")) for p in serial) + " reconhecida e sem erro de dispositivo.")
+        driver_lines = by_tag.get("DRV", [])
+        if driver_lines:
+            add("driver", "Driver da impressora", "ok",
+                "Driver instalado: " + "; ".join(line.split("|", 1)[0] for line in driver_lines[:3])[:300])
+        elif any(re.search(r"bematech|mp-?4200", str(p.get("name") or ""), re.I) for p in serial):
+            add("driver", "Driver da impressora", "warn",
+                "Driver Bematech não confirmado no relatório; se a porta COM falhar, reinstale o driver.")
+    elif spoolers:
+        offline = [p for p in spoolers if p.get("offline")]
+        if len(offline) == len(spoolers):
+            add("spooler_queue", "Fila da impressora no Windows", "warn",
+                "Todas as filas Windows detectadas estão marcadas como offline; verifique a impressora e a porta.")
+        else:
+            add("spooler_queue", "Fila da impressora no Windows", "ok",
+                "Fila Windows disponível: " + ", ".join(str(p.get("name")) for p in spoolers)[:300])
+
+    jobs = [rest for rest in by_tag.get("JOB", []) if rest and rest.strip().lower() not in {"nenhum"}]
+    if jobs:
+        add("jobs", "Fila de impressão do Windows", "warn",
+            f"{len(jobs)} trabalho(s) pendente(s) na fila do Windows; cancele trabalhos presos se a impressão não sair.")
+    elif "JOB" in by_tag:
+        add("jobs", "Fila de impressão do Windows", "ok", "Nenhum trabalho preso na fila do Windows.")
+
+    if networks:
+        add("network", "Impressoras de rede / IP", "info",
+            f"{len(networks)} impressora(s) cadastrada(s): " + ", ".join(str(p.get("port")) for p in networks)[:300]
+            + ". Use Testar impressão para validar a comunicação.")
+
+    if not env_text:
+        add("environment", "Relatório de ambiente", "warn",
+            "O computador ainda não enviou o relatório de ambiente; o agente coleta esse diagnóstico automaticamente.")
+    return checks
+
+
 def _normalize_private_ipv4(value):
     raw = str(value or "").strip()
     try:
@@ -1896,8 +2112,21 @@ def enqueue_counter_receipt(conn, order_id, operator):
 @router.post("/native/windows")
 def windows_inventory(payload: win.Inventory, request: Request):
     _authorize_native_printer(request)
+    now = datetime.now(timezone.utc)
+    stamp = now.isoformat()
     with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
         result = win.notify(cur,payload)
+        report_tp = payload.test_print_result
+        if report_tp is not None:
+            tp = win.read(cur, TEST_PRINT_SETTING)
+            if (isinstance(tp, dict) and str(tp.get("id")) == str(report_tp.id)
+                    and str(tp.get("station")) == str(payload.station)
+                    and tp.get("status") in {"claimed", "pending"}):
+                detail = re.sub(r"\s+", " ", report_tp.detail or "").strip()[:600]
+                tp["status"] = "done" if report_tp.ok else "failed"
+                tp["result"] = detail or ("Impressão concluída" if report_tp.ok else "Falha na impressão")
+                tp["completed_at"] = stamp
+                win.save(cur, TEST_PRINT_SETTING, tp)
         scan = cur.execute("SELECT valor FROM app_settings WHERE chave=%s", (NETWORK_SCAN_SETTING,)).fetchone()
         try:
             scan_data = json.loads(scan["valor"]) if scan else {}
@@ -1908,6 +2137,30 @@ def windows_inventory(payload: win.Inventory, request: Request):
             {"name": item["name"], "host": item["host"], "port": item["port"]}
             for item in manual_network_printers(cur)
         ]
+        tp = win.read(cur, TEST_PRINT_SETTING)
+        if (isinstance(tp, dict) and tp.get("status") == "pending"
+                and str(tp.get("station")) == str(payload.station)
+                and payload.agent_version == AGENT_VERSION):
+            try:
+                requested = datetime.fromisoformat(str(tp.get("requested_at") or ""))
+                if requested.tzinfo is None:
+                    requested = requested.replace(tzinfo=timezone.utc)
+                if (now - requested).total_seconds() <= TEST_PRINT_TTL_SECONDS:
+                    tp["status"] = "claimed"
+                    tp["claimed_at"] = stamp
+                    win.save(cur, TEST_PRINT_SETTING, tp)
+                    result["test_print"] = {
+                        "id": tp.get("id"), "name": tp.get("name"), "port": tp.get("port"),
+                        "kind": tp.get("kind"), "payload": tp.get("payload"),
+                    }
+                else:
+                    tp["status"] = "expired"
+                    tp["result"] = "Sem resposta do computador coletor dentro do tempo limite"
+                    tp["completed_at"] = stamp
+                    win.save(cur, TEST_PRINT_SETTING, tp)
+            except (ValueError, TypeError):
+                pass
+        result["poll_seconds"] = _adaptive_poll_seconds(cur, payload.station, now.timestamp())
     result["agent_version"] = AGENT_VERSION
     if payload.agent_version != AGENT_VERSION:
         from pathlib import Path
@@ -1932,10 +2185,15 @@ def windows_settings(request: Request):
             row = dict(report)
             row["online"] = win.recent(row, now)
             row["is_selected"] = bool(selection and str(selection.get("station")) == str(row.get("station")))
+            row["checks"] = _station_checks(row, now)
             rows.append(row)
         latest = rows[0] if rows else win.read(cur, win.INVENTORY)
+        if isinstance(latest, dict):
+            latest = {**latest, "online": win.recent(latest, now), "checks": _station_checks(latest, now)}
         return {"inventory": latest, "online": win.recent(latest, now), "stations": rows,
                 "selection": selection, "server_time": now,
+                "agent_version": AGENT_VERSION,
+                "test_print": _test_print_public(win.read(cur, TEST_PRINT_SETTING), now),
                 "manual_network_printers": manual_network_printers(cur),
                 "tests": sorted(set(_test_senders()) | set(win.read(cur,win.SIMULATIONS))),
                 "senders": load_settings(cur).senders}
@@ -1959,6 +2217,50 @@ def request_network_scan(request: Request):
     with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
         win.save(cur, NETWORK_SCAN_SETTING, {"requested_at": stamp, "requested_by": actor(request)})
     return {"requested": True, "requested_at": stamp}
+
+
+@router.post("/printer/windows/test-print")
+def request_test_print(payload: TestPrintIn, request: Request):
+    _require_printer_admin(request)
+    now = datetime.now(timezone.utc)
+    now_ts = now.timestamp()
+    stamp = now.isoformat()
+    if _VIRTUAL_PRINTER_RE.search(payload.name + " " + payload.port):
+        raise HTTPException(422, "Selecione uma impressora térmica física para o teste")
+    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+        previous = _test_print_public(win.read(cur, TEST_PRINT_SETTING), now_ts)
+        if previous and previous.get("status") in {"pending", "claimed"}:
+            raise HTTPException(409, "Já existe um teste de impressão em andamento. Aguarde o resultado antes de solicitar outro.")
+        report = win.report_for(win.collectors(cur, now_ts), payload.station)
+        if not report or not win.recent(report, now_ts):
+            raise HTTPException(409, "Computador sem comunicação. Atualize a lista e tente novamente quando ele estiver online.")
+        matches = [item for item in report.get("printers", [])
+                   if item.get("name") == payload.name and item.get("port") == payload.port
+                   and item.get("kind") == payload.kind]
+        if len(matches) != 1:
+            raise HTTPException(409, "A impressora não está mais no inventário deste computador. Atualize a lista.")
+        if matches[0].get("offline"):
+            raise HTTPException(409, "A impressora está marcada como offline neste computador. Verifique antes de testar.")
+        if str(report.get("agent_version") or "") != AGENT_VERSION:
+            raise HTTPException(409, "O computador coletor ainda está com uma versão anterior do agente. A atualização automática para "
+                                + AGENT_VERSION + " ocorre ao conectar; aguarde e tente novamente.")
+        operator = actor(request)
+        request_id = secrets.token_hex(12)
+        test_payload = {
+            "training": True, "copies": 2, "origin": "presencial", "test_print": True,
+            "order": {
+                "order_number": "TESTE", "customer_name": "SEM VALOR COMERCIAL",
+                "requested_at": stamp, "seller_name": operator, "payment_method": "nao_informado",
+            },
+            "items": [{"quantity": 1, "name": "TESTE DE IMPRESSAO", "price": "0.00"}],
+        }
+        record = {
+            "id": request_id, "station": str(payload.station), "name": payload.name,
+            "port": payload.port, "kind": payload.kind, "status": "pending",
+            "requested_by": operator, "requested_at": stamp, "payload": test_payload,
+        }
+        win.save(cur, TEST_PRINT_SETTING, record)
+    return {"ok": True, "test_print": _test_print_public(record, now_ts)}
 
 
 @router.post("/printer/windows/network-printers")

@@ -27,7 +27,7 @@
 
 
 ## Resultado final — agente nativo e seleção pelo painel (31/12/2026)
-- Agente Windows atual: **v20261231.14** em `%LOCALAPPDATA%\AtualPecas\Agente` (instalado pelo botão **Baixar agente Windows**; auto-atualização validada de .2→.3→.4→.5→.6→.7→.8→.9→.10→.11→.12→.14→.14 sem ação no PC).
+- Agente Windows atual: **v20261231.15** em `%LOCALAPPDATA%\AtualPecas\Agente` (instalado pelo botão **Baixar agente Windows**; auto-atualização validada de .2→.3→.4→.5→.6→.7→.8→.9→.10→.11→.12→.14→.15 sem ação no PC; notebook ficou offline antes de aplicar .15).
 - Painel **Agente de impressão → Computador coletor**: lista o computador `DESKTOP-R7R6ECC` (station `57a140bc-4820-43fe-ac71-b8f34ca52ab9`) e reconhece:
   - `MP-4200 TH` — porta `Bematech_COM3:` — **Padrão do Windows** (driver Bematech 4.0.1.36025 / serviço `bematech-usbcom`);
   - `Bematech MP-4200 TH (COM3)` — USB / Serial (`USB\VID_0B1B&PID_0003`, COM3 115200 8N1).
@@ -75,3 +75,8 @@
 - Agente Windows: polling rápido de `/native/next` (~0,4 s) enquanto é o coletor ativo; inventário a cada ~1,5–2 s; espera pós-escrita serial reduzida para 0,5 s.
 - Repetição de pedido idêntico permitida apenas para o admin 666 (cada novo `message_id` gera novo pedido/estoque cancelável); proteção de lista repetida mantida para vendedoras normais.
 - Testes reais: pedidos 193 e 194 (Eduardo Teodoro) impressos em 2 vias; parser flexível para cabeçalhos `... do CLIENTE recebido e organizado:` e disponibilidade case-insensitive/NULL.
+
+## Melhorias preventivas (v20261231.15 — 01/01/2027)
+- Botão **Testar impressão** por impressora (cupom TESTE 2 vias, sem pedido/estoque), alerta de coletor offline, polling adaptativo e diagnóstico de pré-requisitos no cartão do computador.
+- Testes de servidor/UI/agente concluídos; layout oficial continua **1365 bytes / SHA-256 `d5758dce…`**.
+- **Pendente de aceite físico no notebook:** ele está offline desde ~00:10 UTC de 01/01/2027; ao reconectar, auto-atualiza para `.15`, executa a varredura TCP 9100 enfileirada e permite testar a Bematech e a Elgin i9. Ver `MELHORIAS_PREVENTIVAS_20270101.md`.

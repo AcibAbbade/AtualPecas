@@ -165,11 +165,12 @@ Ver `ESPEC_WIN_APP.md` (especificação v1.0). Resumo:
 > Recuperação de desastres: ver `RECUPERACAO_DESASTRES_IMPRESSAO_WINDOWS.md`. Regra de pagamento/estoque WA4: ver `REGRA_WA4_PAGO_ESTOQUE.md`.
 
 ## 7.0 Interface do agente de impressão (31/12/2026)
-- Tela **Agente de impressão** com 3 abas: **Computador coletor**, **Pedidos e cupons**, **Armazenamento**. A antiga aba **WhatsApp 4** foi removida (pedidos já aparecem na tela de Pedidos).
-- **Pedidos e cupons** mostra o status automático do coletor (aguardando, em impressão, impresso 2 vias, falha, cancelado); o botão legado de impressão pelo navegador foi removido da fila. Pedidos do admin 666 têm **Cancelar teste (estornar estoque)**.
+- Tela **Agente de impressão** com 3 abas: **Computador coletor**, **Fila e cupons**, **Armazenamento**. A antiga aba **WhatsApp 4** foi removida (pedidos já aparecem na tela de Pedidos).
+- **Fila e cupons** (filtro **Pedidos e cupons**) mostra o status automático do coletor (aguardando, em impressão, impresso 2 vias, falha, cancelado); o botão legado de impressão pelo navegador foi removido da fila. Pedidos do admin 666 têm **Cancelar teste (estornar estoque)**.
 - Auditoria completa: `AUDITORIA_COLETOR_WA4_20261231.md`. Impressoras de rede/IP: `IMPRESSORAS_REDE_IP.md` (busca TCP 9100 pelo agente + cadastro manual IP no painel + impressão direta; Elgin i9 192.168.0.31:9100 cadastrada). Reformulação da tela: `UI_AGENTE_IMPRESSAO_REFORMULADA.md` (3 abas; filtros Pedidos e cupons / Em conferência / Tudo; remoção total do legado de impressão pelo navegador; cartões com coletor ativo destacado; admin 666 fora da lista de remetentes de teste).
+- Melhorias preventivas v20261231.15: `MELHORIAS_PREVENTIVAS_20270101.md` (botão **Testar impressão** por impressora, alerta de coletor offline, polling adaptativo, diagnóstico de pré-requisitos do PC). Cancelamento de pedido com senha do Financeiro: `CANCELAMENTO_PEDIDOS_SENHA_FINANCEIRO.md`.
 
-## 7.1 Agente Windows nativo (implementado em 31/12/2026 — v20261231.14)
+## 7.1 Agente Windows nativo (implementado em 31/12/2026 — v20261231.15)
 
 - **Instalação:** botão **Baixar agente Windows** no painel gera ZIP (`INSTALAR.cmd`) com `agente.ps1`, `config.json` e inicialização automática (`AtualPecasAgente.vbs` na pasta Iniciar). Uma instalação por PC; futuras correções são aplicadas por **auto-atualização** (servidor envia script novo em `/native/windows`; agente troca e reinicia sozinho).
 - **Configuração no painel:** aba **Agente de impressão → Computador coletor** lista todos os computadores/agentes online e reconhece:
@@ -179,6 +180,8 @@ Ver `ESPEC_WIN_APP.md` (especificação v1.0). Resumo:
 - **Impressão:** layout oficial (2 vias, ESC/POS); o agente imprime em processo filho isolado (timeout 20 s) e tenta automaticamente o alvo selecionado e o fallback COM ↔ fila do Windows. Erros vão para o diagnóstico exibido no painel (`environment`/`diagnostics`).
 - **Validado fisicamente:** pedido 183 pela COM3 serial e pela impressora padrão do Windows; banco restaurado após cada teste.
 - **Arquivos/rollback/lições:** `coletor-windows-20261231/DEPLOY_ROLLBACK.md` e `coletor-windows-20261231/LICOES_E_PREVENCAO.md` (checklist anti-regressão); backups em `/home/backups/atualpecas/coletor-windows-panel-20261231/`.
+- **v20261231.15 (01/01/2027):** teste de impressão pelo painel, alerta de coletor offline, polling adaptativo (2/4/8/15 s por quantidade de PCs online; coletor ativo 2 s), diagnóstico de pré-requisitos do PC (Windows/PowerShell, Spooler, pasta temporária, USB/driver, fila e rede/IP). Ver `MELHORIAS_PREVENTIVAS_20270101.md`.
+- **Cancelamento de pedidos (01/01/2027):** `PATCH /api/orders/{id}/status` com `status='cancelado'` exige a mesma senha do Financeiro no servidor (PBKDF2 existente, bloqueio de 5 tentativas/15 min, auditoria `order_cancelled_with_finance_password`). Pedido pago continua pelo fluxo de devolução. Ver `CANCELAMENTO_PEDIDOS_SENHA_FINANCEIRO.md`.
 
 ## 8. Pontos ainda pendentes (não implementados)
 
@@ -186,7 +189,7 @@ Ver `ESPEC_WIN_APP.md` (especificação v1.0). Resumo:
 - **Autenticação do agente automático:** resolvida em 31/12/2026 pelo caminho nativo: token `/run/secrets/native-printer-token` habilitado no container do painel (cópia no host em `stack/secrets/native-printer-token`), proxy administrativo encaminha `Authorization: Bearer` para `/api/print-agent/native/{windows,next,result}`. Observação: se o container do painel for recriado, recriar o arquivo do token a partir da cópia do host (procedimento em `coletor-windows-20261231/DEPLOY_ROLLBACK.md`).
 - **Numeração do pedido** no formato **letra + 4 dígitos** em todo o sistema — aguardando definição da letra, se pedidos existentes são renumerados e regra pós-9999.
 - **Agente Windows:** versão atual é PowerShell + instalador ZIP/CMD + auto-atualização, validada; evolução futura para `.exe` autocontido com bandeja/ícone conforme `ESPEC_WIN_APP.md` (não obrigatória para operar).
-- **Configuração de impressora USB/IP no painel** (campos tipo, host/IP, porta, nome, largura 80 mm fixa, testar impressão) — hoje só há seleção Windows/caracteres.
+- **Configuração de impressora USB/IP no painel:** rede/IP com busca TCP 9100, cadastro manual IP:porta e **Testar impressão** implementados; manual operacional embutido e indicador de última sincronização seguem como evolução.
 - **Manual operacional embutido** na tela de configurações do coletor e **indicador de última sincronização**.
 - **Registro automático**: 42 itens “Conferir lista” — revisar formato de pedido das vendedoras.
 
@@ -195,6 +198,8 @@ Ver `ESPEC_WIN_APP.md` (especificação v1.0). Resumo:
 ## 9. Referências de arquivos
 
 - Padrão do cupom: `/home/master/Documentos/Projeto Padrão/PADRAO_CUPOM_OFICIAL.md` (e cópia em `atual-pecas-print-agent-20261231/`)
+- Melhorias preventivas: `MELHORIAS_PREVENTIVAS_20270101.md`
+- Cancelamento com senha do Financeiro: `CANCELAMENTO_PEDIDOS_SENHA_FINANCEIRO.md`
 - Espec cupom anterior: `ESPEC_CUPOM_LAYOUT.md`
 - App Windows: `ESPEC_WIN_APP.md`
 - Ambiente: `INFRA_COLETOR_IMPRESSAO.md`
