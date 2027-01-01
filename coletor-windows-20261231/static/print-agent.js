@@ -32,12 +32,13 @@ async function configureWindowsPrinter(dialog) {
   const root=dialog.querySelector('[data-win-config]');
   const find=name=>root.querySelector('[data-'+name+']');
   const listBox=find('collector-list'), statusEl=find('collector-status');
-  const feedback=find('collector-feedback'), pauseBtn=find('collector-pause'), sender=find('training-sender');
+  const feedback=find('collector-feedback'), pauseBtn=find('collector-pause'), scanBtn=find('collector-scan'), sender=find('training-sender');
+  const manualList=find('manual-list'), manualFeedback=find('manual-feedback'), manualIp=find('manual-ip'), manualName=find('manual-name'), manualForm=find('manual-ip-form');
   let data=null;
   const ADMIN_TEST_SENDER='5512988974666';
   const virtual=p=>/pdf|xps|onenote|fax|portprompt|file:|nul:/i.test(p.name+' '+p.port);
   const safe=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
-  const kindLabel=p=>p.kind==='serial'?'USB / Serial':'Windows';
+  const kindLabel=p=>p.kind==='serial'?'USB / Serial':p.kind==='network'?'Rede / IP (TCP 9100)':'Windows';
   function render(){
     if(!data)return;
     const selection=data.selection||{};
@@ -97,6 +98,26 @@ async function configureWindowsPrinter(dialog) {
       };
     });
   }
+  function renderManual(){
+    const items=Array.isArray(data?.manual_network_printers)?data.manual_network_printers:[];
+    if(!items.length){
+      manualList.innerHTML='<p class="pa-note">Nenhuma impressora IP cadastrada manualmente.</p>';
+      return;
+    }
+    manualList.innerHTML=items.map((m,index)=>`<div class="collector-printer"><div><b>${safe(m.name)}</b> · ${safe(m.host+':'+m.port)}</div><button type="button" data-remove-manual="${index}">Remover</button></div>`).join('');
+    manualList.querySelectorAll('[data-remove-manual]').forEach(button=>{
+      button.onclick=async()=>{
+        const item=items[Number(button.dataset.removeManual)];
+        if(!item||!confirm(`Remover ${item.host}:${item.port} das impressoras IP cadastradas?`))return;
+        button.disabled=true;
+        try{
+          await printAgentApi('printer/windows/network-printers?host='+encodeURIComponent(item.host)+'&port='+encodeURIComponent(item.port),'DELETE');
+          manualFeedback.textContent='Impressora IP removida.';
+          await load();
+        }catch(error){manualFeedback.textContent=error.message;button.disabled=false;}
+      };
+    });
+  }
   async function load(){
     try{
       data=await printAgentApi('printer/windows');
@@ -107,6 +128,7 @@ async function configureWindowsPrinter(dialog) {
         sender.add(new Option(repeated?n:'Final '+n.slice(-4),n));
       }
       render();
+      renderManual();
     }catch(error){
       data=null;statusEl.textContent='Falha ao consultar os computadores.';
       feedback.textContent=error.message;listBox.innerHTML='';
@@ -114,6 +136,34 @@ async function configureWindowsPrinter(dialog) {
   }
   find('collector-reload').onclick=load;
   find('collector-download').onclick=()=>{const link=document.createElement('a');link.href='/api/print-agent/native/agent-installer';link.download='Agente_AtualPecas_Windows.zip';document.body.append(link);link.click();link.remove();};
+  scanBtn.onclick=async()=>{
+    scanBtn.disabled=true;
+    feedback.textContent='Solicitando busca de impressoras de rede (TCP 9100) ao computador coletor…';
+    try{
+      await printAgentApi('printer/windows/scan-network','POST',{});
+      feedback.textContent='Busca solicitada. Aguardando o computador coletor responder…';
+      setTimeout(()=>{load().catch(()=>{});},6000);
+      setTimeout(()=>{load().catch(()=>{});},12000);
+    }catch(error){feedback.textContent=error.message;}
+    finally{scanBtn.disabled=false;}
+  };
+  manualForm.onsubmit=async event=>{
+    event.preventDefault();
+    const raw=String(manualIp.value||'').trim();
+    const match=/^(\d{1,3}(?:\.\d{1,3}){3})(?::(\d{1,5}))?$/.exec(raw);
+    if(!match){manualFeedback.textContent='Informe IP:porta (ex.: 192.168.0.31:9100).';manualIp.focus();return;}
+    const host=match[1], port=Number(match[2]||9100);
+    const label=String(manualName.value||'').trim();
+    const addButton=find('manual-add');
+    addButton.disabled=true;
+    try{
+      await printAgentApi('printer/windows/network-printers','POST',{host,port,label});
+      manualIp.value=''; manualName.value='';
+      manualFeedback.textContent='IP cadastrado. Ele aparecerá na lista do computador coletor assim que o agente atualizar.';
+      await load();
+    }catch(error){manualFeedback.textContent=error.message;}
+    finally{addButton.disabled=false;}
+  };
   pauseBtn.onclick=async()=>{
     if(!data?.selection?.station||data.selection.mode==='paused')return;
     if(!confirm('Pausar a impressão de cupons? Nenhum computador imprimirá até você escolher novamente.'))return;
@@ -200,6 +250,19 @@ async function openPrintAgent({queueOnly = false, pending = false, initialPane =
         <div class="pa-actions"><button type="button" data-collector-download>Baixar agente Windows</button><button type="button" data-collector-reload>Atualizar computadores</button><button type="button" data-collector-pause>Pausar impressão</button></div>
         <p role="status" data-collector-feedback></p>
         <div data-collector-list></div>
+        <details><summary>Impressoras de rede (IP / cabo)</summary>
+          <p class="pa-note">A busca testa a porta TCP 9100 na sub-rede privada local do computador coletor, sem enviar dados de impressão. Se a impressora estiver em outra sub-rede, cadastre o IP:porta abaixo; o computador coletor precisa conseguir alcançá-la.</p>
+          <div class="pa-actions"><button type="button" data-collector-scan>Buscar impressoras de rede</button></div>
+          <form data-manual-ip-form>
+            <div class="pa-grid">
+              <label>IP:porta<input data-manual-ip placeholder="192.168.0.31:9100" maxlength="80" autocomplete="off"></label>
+              <label>Nome (opcional)<input data-manual-name placeholder="Ex.: Elgin i9" maxlength="120" autocomplete="off"></label>
+            </div>
+            <div class="pa-actions"><button type="submit" data-manual-add>Adicionar IP</button></div>
+          </form>
+          <p role="status" data-manual-feedback></p>
+          <div data-manual-list></div>
+        </details>
         <details><summary>Como adicionar outro computador</summary>
           <ol>
             <li>Conecte a impressora USB e ligue o computador.</li>

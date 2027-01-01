@@ -167,9 +167,9 @@ Ver `ESPEC_WIN_APP.md` (especificação v1.0). Resumo:
 ## 7.0 Interface do agente de impressão (31/12/2026)
 - Tela **Agente de impressão** com 3 abas: **Computador coletor**, **Pedidos e cupons**, **Armazenamento**. A antiga aba **WhatsApp 4** foi removida (pedidos já aparecem na tela de Pedidos).
 - **Pedidos e cupons** mostra o status automático do coletor (aguardando, em impressão, impresso 2 vias, falha, cancelado); o botão legado de impressão pelo navegador foi removido da fila. Pedidos do admin 666 têm **Cancelar teste (estornar estoque)**.
-- Auditoria completa: `AUDITORIA_COLETOR_WA4_20261231.md`. Reformulação da tela: `UI_AGENTE_IMPRESSAO_REFORMULADA.md` (3 abas; filtros Pedidos e cupons / Em conferência / Tudo; remoção total do legado de impressão pelo navegador; cartões com coletor ativo destacado; admin 666 fora da lista de remetentes de teste).
+- Auditoria completa: `AUDITORIA_COLETOR_WA4_20261231.md`. Impressoras de rede/IP: `IMPRESSORAS_REDE_IP.md` (busca TCP 9100 pelo agente + cadastro manual IP no painel + impressão direta; Elgin i9 192.168.0.31:9100 cadastrada). Reformulação da tela: `UI_AGENTE_IMPRESSAO_REFORMULADA.md` (3 abas; filtros Pedidos e cupons / Em conferência / Tudo; remoção total do legado de impressão pelo navegador; cartões com coletor ativo destacado; admin 666 fora da lista de remetentes de teste).
 
-## 7.1 Agente Windows nativo (implementado em 31/12/2026 — v20261231.12)
+## 7.1 Agente Windows nativo (implementado em 31/12/2026 — v20261231.14)
 
 - **Instalação:** botão **Baixar agente Windows** no painel gera ZIP (`INSTALAR.cmd`) com `agente.ps1`, `config.json` e inicialização automática (`AtualPecasAgente.vbs` na pasta Iniciar). Uma instalação por PC; futuras correções são aplicadas por **auto-atualização** (servidor envia script novo em `/native/windows`; agente troca e reinicia sozinho).
 - **Configuração no painel:** aba **Agente de impressão → Computador coletor** lista todos os computadores/agentes online e reconhece:

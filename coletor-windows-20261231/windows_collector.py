@@ -20,7 +20,7 @@ class Device(BaseModel):
     port: str = Field(min_length=1, max_length=240)
     default: bool
     offline: bool
-    kind: Literal["spooler", "serial"] = "spooler"
+    kind: Literal["spooler", "serial", "network"] = "spooler"
     hardware_id: str = Field(default="", max_length=260)
 
 
@@ -39,7 +39,7 @@ class Selection(BaseModel):
     name: str = Field(max_length=220)
     port: str = Field(max_length=240)
     width: Literal[32,42,48]
-    kind: Literal["spooler", "serial"] = "spooler"
+    kind: Literal["spooler", "serial", "network"] = "spooler"
 
 
 class TrainingSender(BaseModel):

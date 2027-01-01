@@ -7,6 +7,7 @@
    - Cartões de computadores: badge online/offline, badge **coletor ativo/pausado**, cartão destacado para o computador selecionado.
    - Impressoras por computador: USB/Serial, Windows, **Padrão do Windows**, botões **Usar esta impressora** / **Usar padrão do Windows** / **Em uso**.
    - Instruções recolhíveis **Como adicionar outro computador**.
+   - Seção recolhível **Impressoras de rede (IP / cabo)**: botão **Buscar impressoras de rede**, formulário **IP:porta** + **Nome (opcional)** + **Adicionar IP** e lista de IPs cadastrados com **Remover**.
    - Seção recolhível **Testes de impressão (WhatsApp)**: linhas de teste sem venda/estoque; explica que o admin **666** segue fluxo real cancelável com estorno. O 666 não aparece mais na lista de remetentes de teste.
 2. **Fila e cupons**
    - Filtros lógicos: **Pedidos e cupons** (vinculados; padrão), **Em conferência** (mensagens sem pedido) e **Tudo**.

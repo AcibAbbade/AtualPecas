@@ -4,14 +4,16 @@ param(
   [string]$PrinterKind = "",
   [string]$PrinterName = "",
   [string]$PrinterPort = "",
-  [string]$ResultFile = ""
+  [string]$ResultFile = "",
+  [switch]$ScanNetwork,
+  [string]$ScanResultFile = ""
 )
 
 if ($ResultFile) { try { [IO.File]::WriteAllText($ResultFile, 'INICIADO') } catch { } }
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$script:AgentVersion = '20261231.12'
+$script:AgentVersion = '20261231.14'
 $script:ScriptPath = $PSCommandPath
 if (-not $script:ScriptPath) { $script:ScriptPath = $MyInvocation.MyCommand.Path }
 if (-not $script:ScriptPath) { $script:ScriptPath = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Definition) 'agente.ps1' }
@@ -286,6 +288,105 @@ public static class AtualRawPrinter {
   $script:RawPrinterLoaded = $true
 }
 
+function GetPrivateScanHosts {
+  $hosts = New-Object System.Collections.Generic.List[string]
+  $seen = @{}
+  $addSubnet = {
+    param([string]$ip)
+    if ($ip -notmatch '^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[0-1])\.)') { return }
+    $oct = $ip.Split('.')
+    if ($oct.Count -ne 4) { return }
+    $base = $oct[0] + '.' + $oct[1] + '.' + $oct[2]
+    for ($n = 1; $n -le 254; $n++) {
+      $h = $base + '.' + $n
+      if ($h -ne $ip -and -not $seen.ContainsKey($h)) {
+        $seen[$h] = $true
+        [void]$hosts.Add($h)
+      }
+    }
+  }
+  $foundAny = $false
+  try {
+    $routes = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -AddressFamily IPv4 -ErrorAction Stop
+    $ifIndexes = @($routes | Select-Object -ExpandProperty InterfaceIndex -Unique)
+    foreach ($idx in $ifIndexes) {
+      $addrs = Get-NetIPAddress -InterfaceIndex $idx -AddressFamily IPv4 -ErrorAction SilentlyContinue
+      foreach ($a in $addrs) {
+        if ($a.IPAddress -match '^127\.' -or $a.IPAddress -match '^169\.254\.') { continue }
+        $foundAny = $true
+        & $addSubnet ([string]$a.IPAddress)
+      }
+    }
+  } catch { }
+  if (-not $foundAny) {
+    try {
+      $nics = Get-CimInstance Win32_NetworkAdapterConfiguration -ErrorAction Stop | Where-Object { $_.IPEnabled -and $_.DefaultIPGateway }
+      foreach ($nic in $nics) {
+        foreach ($ip in @($nic.IPAddress)) {
+          if ([string]$ip -match '^127\.' -or [string]$ip -match '^169\.254\.') { continue }
+          & $addSubnet ([string]$ip)
+        }
+      }
+    } catch { }
+  }
+  $arr = $hosts.ToArray()
+  if ($arr.Length -gt 510) { $arr = $arr[0..509] }
+  return $arr
+}
+
+function Initialize-NetworkScanner {
+  if ($script:NetScannerLoaded) { return }
+  $src = @'
+using System;
+using System.Collections.Concurrent;
+using System.Net.Sockets;
+using System.Threading.Tasks;
+public static class AtualNetScan {
+  public static string[] Scan(string[] hosts, int port, int timeoutMs) {
+    var results = new ConcurrentBag<string>();
+    Parallel.ForEach(hosts, new ParallelOptions { MaxDegreeOfParallelism = 64 }, delegate(string host) {
+      try {
+        using (var client = new TcpClient()) {
+          var task = client.ConnectAsync(host, port);
+          if (task.Wait(timeoutMs) && client.Connected) results.Add(host);
+        }
+      } catch { }
+    });
+    var arr = results.ToArray();
+    Array.Sort(arr, StringComparer.Ordinal);
+    return arr;
+  }
+}
+'@
+  Add-Type -TypeDefinition $src -Language CSharp
+  $script:NetScannerLoaded = $true
+}
+
+function Find-NetworkHosts([string[]]$hosts, [int]$port, [int]$timeoutMs) {
+  if (-not $hosts -or $hosts.Length -eq 0) { return @() }
+  Initialize-NetworkScanner
+  return @([AtualNetScan]::Scan($hosts, $port, $timeoutMs))
+}
+
+if ($ScanNetwork) {
+  $items = @()
+  try {
+    $hosts = @(GetPrivateScanHosts)
+    $found = @(Find-NetworkHosts $hosts 9100 220)
+    foreach ($ip in $found) {
+      $items += [ordered]@{ name = ('Impressora de rede ' + $ip); port = ($ip + ':9100'); default = $false; offline = $false; kind = 'network'; hardware_id = 'tcp:9100' }
+    }
+    if ($ScanResultFile) {
+      $json = if ($items.Count -eq 0) { '[]' } else { ConvertTo-Json -InputObject @($items) -Depth 6 -Compress }
+      [IO.File]::WriteAllText($ScanResultFile, $json)
+    }
+    exit 0
+  } catch {
+    if ($ScanResultFile) { try { [IO.File]::WriteAllText($ScanResultFile, '[]') } catch { } }
+    exit 1
+  }
+}
+
 if ($PrintBytes -or $ResultFile) {
   try {
     if (-not $PrintBytes) { throw 'modo de impressao sem arquivo de bytes' }
@@ -293,6 +394,22 @@ if ($PrintBytes -or $ResultFile) {
     [byte[]]$data = [IO.File]::ReadAllBytes($PrintBytes)
     if ($PrinterKind -eq 'serial') {
       SendSerialBytes $PrinterPort $data
+    } elseif ($PrinterKind -eq 'network') {
+      if ($PrinterPort -notmatch '^([^:\s]+):(\d{1,5})$') { throw ('endereco de rede invalido: ' + $PrinterPort) }
+      $netHost = $Matches[1]
+      $netPort = [int]$Matches[2]
+      $client = New-Object System.Net.Sockets.TcpClient
+      try {
+        $iar = $client.BeginConnect($netHost, $netPort, $null, $null)
+        if (-not $iar.AsyncWaitHandle.WaitOne(5000)) { throw ('timeout ao conectar em ' + $PrinterPort) }
+        $client.EndConnect($iar)
+        $stream = $client.GetStream()
+        $stream.Write($data, 0, $data.Length)
+        $stream.Flush()
+        Start-Sleep -Milliseconds 500
+      } finally {
+        try { $client.Close() } catch { }
+      }
     } else {
       if (-not $PrinterName) { throw 'impressora Windows nao informada' }
       $script:RawPrinterLoaded = $false
@@ -492,6 +609,9 @@ function GetPrintCandidates($selection, $printers) {
         if ([string]$p.port -eq [string]$selection.port) { $selected = $p; break }
       }
     }
+    if (-not $selected -and ([string]$selection.port -match '^\d{1,3}(\.\d{1,3}){3}:\d+$')) {
+      $selected = [pscustomobject]@{ name = [string]$selection.name; port = [string]$selection.port; default = $false; offline = $false; kind = 'network'; hardware_id = 'tcp:9100' }
+    }
   }
   AddCandidate $result $seen $selected
 
@@ -515,7 +635,7 @@ function GetPrintCandidates($selection, $printers) {
       }
     }
   }
-  if ($result.Count -eq 0) {
+  if ($result.Count -eq 0 -and -not ($selected -and [string]$selected.kind -eq 'network')) {
     foreach ($p in $printers) {
       if ($p.kind -eq 'spooler' -and $p.default) { AddCandidate $result $seen $p }
     }
@@ -643,6 +763,37 @@ function GetEnvironmentReport {
   return $text
 }
 
+function Invoke-NetworkScanChild {
+  $tmp = Join-Path ([IO.Path]::GetTempPath()) ('atualpecas_scan_' + [guid]::NewGuid().ToString('N') + '.json')
+  $argLine = @(
+    '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden',
+    '-File', (QuoteArg $script:ScriptPath),
+    '-ScanNetwork', '-ScanResultFile', (QuoteArg $tmp)
+  ) -join ' '
+  $proc = Start-Process -FilePath 'powershell.exe' -ArgumentList $argLine -WindowStyle Hidden -PassThru
+  $finished = $false
+  try { $finished = $proc.WaitForExit(30000) } catch { $finished = $false }
+  if (-not $finished) {
+    try { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue } catch { }
+    LogLine 'Varredura de rede: tempo limite'
+    Remove-Item -Force -LiteralPath $tmp -ErrorAction SilentlyContinue
+    return @()
+  }
+  $out = @()
+  if (Test-Path -LiteralPath $tmp) {
+    try {
+      $raw = Get-Content -LiteralPath $tmp -Raw -Encoding UTF8 | ConvertFrom-Json
+      foreach ($it in @($raw)) {
+        if ($it -and $it.port) {
+          $out += [ordered]@{ name = [string]$it.name; port = [string]$it.port; default = $false; offline = $false; kind = 'network'; hardware_id = 'tcp:9100' }
+        }
+      }
+    } catch { LogLine ('Erro lendo varredura de rede: ' + $_.Exception.Message) }
+    Remove-Item -Force -LiteralPath $tmp -ErrorAction SilentlyContinue
+  }
+  return $out
+}
+
 function Invoke-SelfUpdate($response) {
   try {
     if (-not $response) { return $false }
@@ -707,6 +858,35 @@ $pollSeconds = 2
 if ($config.poll_seconds) { $pollSeconds = [int]$config.poll_seconds }
 if ($pollSeconds -lt 1) { $pollSeconds = 1 }
 if ($pollSeconds -gt 2) { $pollSeconds = 2 }
+$script:NetworkFile = Join-Path $script:ScriptDir 'network_printers.json'
+$script:ManualNetworkFile = Join-Path $script:ScriptDir 'manual_network_printers.json'
+$script:NetworkRequestFile = Join-Path $script:ScriptDir 'network_scan_request.txt'
+$script:NetworkPrinters = @()
+$script:ManualNetworkPrinters = @()
+$script:LastScanRequest = ''
+if (Test-Path -LiteralPath $script:NetworkFile) {
+  try {
+    $rawNet = Get-Content -LiteralPath $script:NetworkFile -Raw -Encoding UTF8 | ConvertFrom-Json
+    foreach ($it in @($rawNet)) {
+      if ($it -and $it.port) {
+        $script:NetworkPrinters += [ordered]@{ name = [string]$it.name; port = [string]$it.port; default = $false; offline = $false; kind = 'network'; hardware_id = 'tcp:9100' }
+      }
+    }
+  } catch { }
+}
+if (Test-Path -LiteralPath $script:ManualNetworkFile) {
+  try {
+    $rawManual = Get-Content -LiteralPath $script:ManualNetworkFile -Raw -Encoding UTF8 | ConvertFrom-Json
+    foreach ($it in @($rawManual)) {
+      if ($it -and $it.port) {
+        $script:ManualNetworkPrinters += [ordered]@{ name = [string]$it.name; port = [string]$it.port; default = $false; offline = $false; kind = 'network'; hardware_id = 'tcp:9100' }
+      }
+    }
+  } catch { }
+}
+if (Test-Path -LiteralPath $script:NetworkRequestFile) {
+  try { $script:LastScanRequest = ([string](Get-Content -LiteralPath $script:NetworkRequestFile -Raw)).Trim() } catch { }
+}
 
 $createdNew = $false
 $mutex = New-Object System.Threading.Mutex($true, 'Local\AtualPecasAgenteImpressao', [ref]$createdNew)
@@ -720,6 +900,14 @@ while ($true) {
   $selectedHere = $false
   try {
     $printers = @(GetDetectedPrinters)
+    $networkCandidates = @($script:NetworkPrinters) + @($script:ManualNetworkPrinters)
+    foreach ($np in $networkCandidates) {
+      $existsNet = $false
+      foreach ($p in $printers) {
+        if ([string]$p.kind -eq 'network' -and [string]$p.port -eq [string]$np.port) { $existsNet = $true; break }
+      }
+      if (-not $existsNet) { $printers += $np }
+    }
     if (($script:LoopCount % 15) -eq 0) {
       try { $script:LastEnvironment = GetEnvironmentReport } catch { $script:LastEnvironment = 'ENV_ERRO: ' + $_.Exception.Message }
     }
@@ -734,6 +922,43 @@ while ($true) {
     }
     $response = ApiCall 'POST' '/api/print-agent/native/windows' $inventory
     if (Invoke-SelfUpdate $response) { exit 0 }
+    if ($response -and $response.scan_request) {
+      $reqScan = [string]$response.scan_request
+      if ($reqScan -and $reqScan -ne $script:LastScanRequest) {
+        LogLine ('Solicitacao de varredura de rede recebida')
+        $foundNet = @(Invoke-NetworkScanChild)
+        $script:NetworkPrinters = @($foundNet)
+        try {
+          $jsonNet = if ($script:NetworkPrinters.Count -eq 0) { '[]' } else { ConvertTo-Json -InputObject @($script:NetworkPrinters) -Depth 6 -Compress }
+          [IO.File]::WriteAllText($script:NetworkFile, $jsonNet)
+        } catch { LogLine ('Erro salvando impressoras de rede: ' + $_.Exception.Message) }
+        $script:LastScanRequest = $reqScan
+        try { [IO.File]::WriteAllText($script:NetworkRequestFile, $reqScan) } catch { }
+        LogLine ('Varredura de rede concluida: ' + $script:NetworkPrinters.Count + ' impressora(s)')
+      }
+    }
+    if ($response -and $null -ne $response.manual_network_printers) {
+      $newManual = @()
+      foreach ($m in @($response.manual_network_printers)) {
+        if (-not $m) { continue }
+        $mh = [string]$m.host
+        $mp = [string]$m.port
+        if (-not $mh -or -not $mp) { continue }
+        $mname = [string]$m.name
+        if (-not $mname) { $mname = 'Impressora de rede ' + $mh + ':' + $mp }
+        $newManual += [ordered]@{ name = $mname; port = ($mh + ':' + $mp); default = $false; offline = $false; kind = 'network'; hardware_id = 'tcp:9100' }
+      }
+      $sigNew = (($newManual | ForEach-Object { [string]$_.name + '|' + [string]$_.port }) -join ';')
+      $sigOld = (($script:ManualNetworkPrinters | ForEach-Object { [string]$_.name + '|' + [string]$_.port }) -join ';')
+      if ($sigNew -ne $sigOld) {
+        $script:ManualNetworkPrinters = @($newManual)
+        try {
+          $jsonMan = if ($script:ManualNetworkPrinters.Count -eq 0) { '[]' } else { ConvertTo-Json -InputObject @($script:ManualNetworkPrinters) -Depth 6 -Compress }
+          [IO.File]::WriteAllText($script:ManualNetworkFile, $jsonMan)
+        } catch { LogLine ('Erro salvando impressoras IP manuais: ' + $_.Exception.Message) }
+        LogLine ('Impressoras IP manuais atualizadas: ' + $script:ManualNetworkPrinters.Count)
+      }
+    }
     $selection = $null
     if ($response) { $selection = $response.selection }
     if ($selection -and ([string]$selection.station -eq $station) -and ([string]$selection.mode -ne 'paused')) {

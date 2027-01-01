@@ -13,6 +13,7 @@
 | `REGRA_ADMIN_TESTES_666.md` | Número admin de testes final 666 (`5512988974666`): pedido real pago + estoque + cupom e botão de cancelar teste com estorno de estoque |
 | `AUDITORIA_COLETOR_WA4_20261231.md` | Auditoria do coletor WA4: remoção da aba WhatsApp 4, status automático na fila, falhas encontradas/corrigidas, testes e evidências (v20261231.12) |
 | `UI_AGENTE_IMPRESSAO_REFORMULADA.md` | Reformulação lógica da tela Agente de impressão: 3 abas, filtros da fila, coletor ativo em destaque, remoção do legado e validação |
+| `IMPRESSORAS_REDE_IP.md` | Suporte a impressoras de rede/IP: varredura TCP 9100 pelo agente, cadastro manual de IP no painel, impressão direta, lógica dos botões, testes e rollback (agente v20261231.14) |
 | `coletor-windows-20261231/MANIFEST_SHA256.txt` | Manifesto SHA-256 dos fontes/documentos para conferência na recuperação |
 | `MEMORIA_ATUALPECAS_20261231.md` | Memória consolidada do projeto em 31/12/2026 (ambiente, bot, impressão, pendências) |
 | `ESPEC_CUPOM_LAYOUT.md` | Especificação resumida do layout do cupom (histórico) |

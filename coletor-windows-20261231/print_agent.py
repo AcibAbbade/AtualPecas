@@ -4,6 +4,7 @@ import base64
 import gzip
 import hashlib
 import io
+import ipaddress
 import json
 import logging
 import os
@@ -30,7 +31,9 @@ from . import windows_collector as win
 router = APIRouter(prefix="/api/print-agent")
 logger = logging.getLogger(__name__)
 SESSION = "atual-04"
-AGENT_VERSION = "20261231.12"
+AGENT_VERSION = "20261231.14"
+NETWORK_SCAN_SETTING = "wa4_windows_scan_request_v1"
+NETWORK_MANUAL_SETTING = "wa4_windows_manual_network_printers_v1"
 RECEIVER_HOST = "waha"
 SETTING = "print_agent_settings"
 RECEIVER_SETTING = "print_agent_receiver"
@@ -1841,6 +1844,45 @@ def native_printer_ready(conn):
     return bool(heartbeat and heartbeat.tzinfo and heartbeat >= datetime.now(timezone.utc) - timedelta(seconds=45))
 
 
+class NetworkPrinterIn(BaseModel):
+    host: str = Field(min_length=7, max_length=64)
+    port: int = Field(default=9100, ge=1, le=65535)
+    label: str = Field(default="", max_length=120)
+
+
+def _normalize_private_ipv4(value):
+    raw = str(value or "").strip()
+    try:
+        addr = ipaddress.IPv4Address(raw)
+    except ValueError as exc:
+        raise HTTPException(422, "Informe um IPv4 válido, por exemplo 192.168.0.31") from exc
+    if (not addr.is_private or addr.is_loopback or addr.is_link_local
+            or addr.is_multicast or addr.is_unspecified):
+        raise HTTPException(422, "Use um IP privado da rede local (ex.: 192.168.x.x)")
+    return str(addr)
+
+
+def manual_network_printers(cur):
+    raw = win.read(cur, NETWORK_MANUAL_SETTING)
+    entries = raw.get("printers") if isinstance(raw, dict) else []
+    if not isinstance(entries, list):
+        return []
+    out = []
+    for item in entries:
+        if not isinstance(item, dict):
+            continue
+        try:
+            host = str(ipaddress.IPv4Address(str(item.get("host") or "")))
+            port = int(item.get("port") or 9100)
+            name = str(item.get("name") or "").strip() or f"Impressora de rede {host}:{port}"
+        except (ValueError, TypeError):
+            continue
+        out.append({"name": name[:120], "host": host, "port": port,
+                    "added_by": str(item.get("added_by") or "")[:180],
+                    "added_at": str(item.get("added_at") or "")})
+    return out
+
+
 def enqueue_counter_receipt(conn, order_id, operator):
     entry = conn.execute("""INSERT INTO print_agent_queue(order_id,sale_origin,linked_by)
         VALUES (%s,'presencial',%s) ON CONFLICT(order_id) DO NOTHING
@@ -1856,6 +1898,16 @@ def windows_inventory(payload: win.Inventory, request: Request):
     _authorize_native_printer(request)
     with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
         result = win.notify(cur,payload)
+        scan = cur.execute("SELECT valor FROM app_settings WHERE chave=%s", (NETWORK_SCAN_SETTING,)).fetchone()
+        try:
+            scan_data = json.loads(scan["valor"]) if scan else {}
+        except (TypeError, ValueError):
+            scan_data = {}
+        result["scan_request"] = scan_data.get("requested_at") if isinstance(scan_data, dict) else None
+        result["manual_network_printers"] = [
+            {"name": item["name"], "host": item["host"], "port": item["port"]}
+            for item in manual_network_printers(cur)
+        ]
     result["agent_version"] = AGENT_VERSION
     if payload.agent_version != AGENT_VERSION:
         from pathlib import Path
@@ -1884,6 +1936,7 @@ def windows_settings(request: Request):
         latest = rows[0] if rows else win.read(cur, win.INVENTORY)
         return {"inventory": latest, "online": win.recent(latest, now), "stations": rows,
                 "selection": selection, "server_time": now,
+                "manual_network_printers": manual_network_printers(cur),
                 "tests": sorted(set(_test_senders()) | set(win.read(cur,win.SIMULATIONS))),
                 "senders": load_settings(cur).senders}
 
@@ -1897,6 +1950,55 @@ def save_windows(payload: win.Selection, request: Request):
         selection["revision"]=secrets.token_hex(16)
         win.save(cur,win.SELECTION,selection)
         return selection
+
+
+@router.post("/printer/windows/scan-network")
+def request_network_scan(request: Request):
+    _require_printer_admin(request)
+    stamp = datetime.now(timezone.utc).isoformat()
+    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+        win.save(cur, NETWORK_SCAN_SETTING, {"requested_at": stamp, "requested_by": actor(request)})
+    return {"requested": True, "requested_at": stamp}
+
+
+@router.post("/printer/windows/network-printers")
+def add_manual_network_printer(payload: NetworkPrinterIn, request: Request):
+    _require_printer_admin(request)
+    host = _normalize_private_ipv4(payload.host)
+    port = int(payload.port)
+    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+        items = manual_network_printers(cur)
+        if any(item["host"] == host and item["port"] == port for item in items):
+            raise HTTPException(409, "Este IP:porta já está cadastrado")
+        if len(items) >= 30:
+            raise HTTPException(409, "Limite de 30 impressoras IP cadastradas atingido")
+        label = re.sub(r"\s+", " ", payload.label).strip()[:120]
+        item = {"name": label or f"Impressora de rede {host}:{port}", "host": host,
+                "port": port, "added_by": actor(request),
+                "added_at": datetime.now(timezone.utc).isoformat()}
+        items.append(item)
+        win.save(cur, NETWORK_MANUAL_SETTING, {"printers": items})
+    return {"ok": True, "printer": item, "printers": items}
+
+
+@router.delete("/printer/windows/network-printers")
+def remove_manual_network_printer(request: Request, host: str, port: int = 9100):
+    _require_printer_admin(request)
+    host = _normalize_private_ipv4(host)
+    port = int(port)
+    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+        items = manual_network_printers(cur)
+        item = next((entry for entry in items if entry["host"] == host and entry["port"] == port), None)
+        if not item:
+            raise HTTPException(404, "Impressora IP não encontrada no cadastro manual")
+        selection = win.read(cur, win.SELECTION)
+        if (selection and str(selection.get("mode") or "") != "paused"
+                and str(selection.get("kind") or "") == "network"
+                and str(selection.get("port") or "") == f"{host}:{port}"):
+            raise HTTPException(409, "Esta impressora IP está em uso pelo coletor. Troque ou pause a impressão antes de remover.")
+        remaining = [entry for entry in items if not (entry["host"] == host and entry["port"] == port)]
+        win.save(cur, NETWORK_MANUAL_SETTING, {"printers": remaining})
+    return {"ok": True, "printers": remaining}
 
 
 @router.post("/printer/training-sender")

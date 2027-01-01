@@ -1,4 +1,4 @@
-# Coletor Windows — Deploy, operação e rollback (v20261231.12)
+# Coletor Windows — Deploy, operação e rollback (v20261231.14)
 
 ## Arquitetura
 - Agente PowerShell instalado em cada PC Windows candidato em `%LOCALAPPDATA%\AtualPecas\Agente` (agente.ps1, config.json, station.txt).
@@ -69,13 +69,16 @@ Cópias versionadas neste diretório: `print_agent.py`, `windows_collector.py`, 
 - `environment`: relatório coletado pelo agente (portas COM, PnP, driver, fila Windows, jobs, eventos).
 
 
+## Rede/IP (v20261231.14)
+- Ver `IMPRESSORAS_REDE_IP.md`: busca TCP 9100 no agente (`wa4_windows_scan_request_v1`) + cadastro manual (`wa4_windows_manual_network_printers_v1`), impressão TCP 9100 (sem fallback para outra impressora), backup `/home/backups/atualpecas/network-manual-ip-20270101/`.
+
 ## Acentuação (v20261231.7)
 - Cada via envia `ESC t 04` (seleciona CP860 — Portuguese) antes do corpo e codifica o texto em CP860. A impressora inicia em CP850; sem o comando, `Balcão`/`ã`/`ç` saem trocados.
 - O agente lê a resposta JSON como UTF-8 explícito (`HttpWebRequest` + `StreamReader` UTF-8) e envia JSON em UTF-8; sem isso o PowerShell 5.1 pode gerar mojibake antes de imprimir.
 - Ver checklist completo em `LICOES_E_PREVENCAO.md`.
 
 
-## Cabeçalho centralizado (v20261231.12)
-- Título usa 5 espaços em 2x2 + linha em branco (v20261231.12); endereço, VIA, faixa de teste e PEDIDO centralizados por espaços em 42 colunas; corpo à esquerda com margem de 2 espaços. **Não usar `ESC a`** (gerou dois quadradinhos nesta MP-4200 TH).
+## Cabeçalho centralizado (v20261231.14)
+- Título usa 5 espaços em 2x2 + linha em branco (v20261231.14); endereço, VIA, faixa de teste e PEDIDO centralizados por espaços em 42 colunas; corpo à esquerda com margem de 2 espaços. **Não usar `ESC a`** (gerou dois quadradinhos nesta MP-4200 TH).
 - Vetor de teste do pedido 183: 1337 bytes, SHA-256 `f0bb87bc892c2cab37e71a83669c1ab5e66996bc3b1e1a84a58674997ac8854a`.
 - Auto-atualização completa validada: `.2 → .3 → .4 → .5 → .6 → .7 → .8 → .9 → .10 → .11 → .12`.
