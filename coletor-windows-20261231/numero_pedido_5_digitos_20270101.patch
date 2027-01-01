@@ -1,0 +1,62 @@
+--- a/main.py
++++ b/main.py
+@@ -6869,6 +6869,13 @@
+     return redact_cost({"items": rows, "total": total, "limit": limit, "offset": offset}, request)
+ 
+ 
++def _next_customer_order_number_5digits(conn) -> int:
++    row = conn.execute(
++        "SELECT public.next_customer_order_number_5digits() AS number"
++    ).fetchone()
++    return int(row["number"])
++
++
+ @app.post("/api/orders/next-number")
+ def reserve_customer_order_number(payload: OrderNumberReservationIn):
+     with db() as conn:
+@@ -6887,10 +6894,16 @@
+         if existing:
+             if existing["customer_id"] != payload.customer_id:
+                 raise HTTPException(status_code=409, detail="Esta numeração pertence a outro cliente")
+-            return {"order_number": existing["order_number"], "credit_balance": customer_credits.balance(conn, payload.customer_id)}
+-        number = conn.execute(
+-            "SELECT nextval(pg_get_serial_sequence('customer_orders','order_number')) AS number"
+-        ).fetchone()["number"]
++            number = int(existing["order_number"])
++            if not 10000 <= number <= 99999:
++                number = _next_customer_order_number_5digits(conn)
++                conn.execute(
++                    """UPDATE customer_order_number_reservations SET order_number=%s
++                       WHERE request_idempotency_key=%s""",
++                    (number, payload.request_idempotency_key),
++                )
++            return {"order_number": number, "credit_balance": customer_credits.balance(conn, payload.customer_id)}
++        number = _next_customer_order_number_5digits(conn)
+         conn.execute(
+             """INSERT INTO customer_order_number_reservations
+                (request_idempotency_key,customer_id,order_number) VALUES (%s,%s,%s)""",
+@@ -7021,7 +7034,14 @@
+             if number_reservation:
+                 if number_reservation["customer_id"] != payload.customer_id or number_reservation["used_at"]:
+                     raise HTTPException(status_code=409, detail="Numeração do pedido inválida ou já utilizada")
+-                reserved_number = number_reservation["order_number"]
++                reserved_number = int(number_reservation["order_number"])
++                if not 10000 <= reserved_number <= 99999:
++                    reserved_number = _next_customer_order_number_5digits(conn)
++                    conn.execute(
++                        """UPDATE customer_order_number_reservations SET order_number=%s
++                           WHERE request_idempotency_key=%s""",
++                        (reserved_number, payload.request_idempotency_key),
++                    )
+         customer_name_snapshot = customer["name"]
+         customer_phone_snapshot = customer["phone"]
+         customer_commercial_name_snapshot = customer["commercial_name"]
+@@ -7080,7 +7100,7 @@
+             """INSERT INTO customer_orders
+                (order_number,customer_id,customer_name_snapshot,customer_phone_snapshot,customer_commercial_name_snapshot,source,sale_origin,needed_by,notes,metadata,
+                 reservation_status,reservation_expires_at,request_idempotency_key)
+-               VALUES (COALESCE(%s,nextval(pg_get_serial_sequence('customer_orders','order_number'))),%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,
++               VALUES (COALESCE(%s,public.next_customer_order_number_5digits()),%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,
+                        CASE WHEN %s THEN now() + (%s * interval '1 day') ELSE NULL END,%s)
+                RETURNING id,order_number,customer_id,customer_name_snapshot,customer_phone_snapshot,
+                          customer_commercial_name_snapshot,status,source,sale_origin,requested_at,delivered_at,needed_by,notes,created_at,updated_at,metadata,
