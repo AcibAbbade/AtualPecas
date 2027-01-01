@@ -35,6 +35,7 @@ AGENT_VERSION = "20261231.15"
 NETWORK_SCAN_SETTING = "wa4_windows_scan_request_v1"
 NETWORK_MANUAL_SETTING = "wa4_windows_manual_network_printers_v1"
 TEST_PRINT_SETTING = "wa4_windows_test_print_v1"
+COLLECTION_ASSISTANT_SETTING = "wa4_collection_assistant_v1"
 TEST_PRINT_TTL_SECONDS = 180
 RECEIVER_HOST = "waha"
 SETTING = "print_agent_settings"
@@ -51,6 +52,10 @@ class PrintSettings(BaseModel):
     senders: list[str] = Field(default_factory=list, max_length=30)
     include_bot_numbers: bool = True
     retention_days: Literal[30, 90, 180, 365] | None = 180
+
+
+class CollectionAssistantIn(BaseModel):
+    enabled: bool
 
 
 class PrinterDevice(BaseModel):
@@ -109,6 +114,23 @@ def load_settings(cur):
     row = cur.execute("SELECT valor FROM app_settings WHERE chave=%s", (SETTING,)).fetchone()
     settings = PrintSettings.model_validate_json(row["valor"]) if row else PrintSettings()
     return settings.model_copy(update={"copies": 2})
+
+
+def collection_assistant_enabled(cur):
+    data = win.read(cur, COLLECTION_ASSISTANT_SETTING)
+    if isinstance(data, dict) and isinstance(data.get("enabled"), bool):
+        return data["enabled"]
+    return True
+
+
+def collection_assistant_status(cur):
+    data = win.read(cur, COLLECTION_ASSISTANT_SETTING)
+    data = data if isinstance(data, dict) else {}
+    return {
+        "enabled": data.get("enabled") if isinstance(data.get("enabled"), bool) else True,
+        "updated_by": data.get("updated_by"),
+        "updated_at": data.get("updated_at"),
+    }
 
 
 def phone_number(value):
@@ -195,6 +217,32 @@ def receiver_connection(expected):
     if session.get("status") == "SCAN_QR_CODE":
         return False, "Aguardando leitura do QR"
     return False, "Aguardando conexão"
+
+
+@router.get("/collection-assistant")
+def get_collection_assistant(request: Request):
+    _require_printer_admin(request)
+    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+        return collection_assistant_status(cur)
+
+
+@router.put("/collection-assistant")
+def set_collection_assistant(payload: CollectionAssistantIn, request: Request):
+    _require_printer_admin(request)
+    operator = actor(request)
+    stamp = datetime.now(timezone.utc).isoformat()
+    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+        previous = collection_assistant_enabled(cur)
+        win.save(cur, COLLECTION_ASSISTANT_SETTING, {
+            "enabled": payload.enabled,
+            "updated_by": operator,
+            "updated_at": stamp,
+        })
+        cur.execute("""INSERT INTO audit_events(event_type,entity_type,payload)
+            VALUES ('wa4_collection_assistant_changed','print_agent_settings',%s::jsonb)""",
+            (json.dumps({"enabled": payload.enabled, "previous": previous,
+                         "updated_by": operator}),))
+    return {"enabled": payload.enabled, "updated_by": operator, "updated_at": stamp}
 
 
 @router.post("/pair")
@@ -1026,7 +1074,9 @@ def synchronize_messages(*, receive_only=False):
         locked = _try_receiver_lock(lock_conn)
         if not locked:
             return {"connected": True, "busy": True, "inserted": 0, "redacted": 0, "failed": 0}
-        result = _collect_locked(lock_conn, receive_only)
+        with lock_conn.cursor(row_factory=dict_row) as cur:
+            effective_receive_only = bool(receive_only) or not collection_assistant_enabled(cur)
+        result = _collect_locked(lock_conn, effective_receive_only)
     if result.pop("_invalidate", False):
         from .main import _invalidate_product_caches
         _invalidate_product_caches()

@@ -34,7 +34,8 @@ async function configureWindowsPrinter(dialog) {
   const listBox=find('collector-list'), statusEl=find('collector-status');
   const feedback=find('collector-feedback'), pauseBtn=find('collector-pause'), scanBtn=find('collector-scan'), sender=find('training-sender'), alertEl=find('collector-alert');
   const manualList=find('manual-list'), manualFeedback=find('manual-feedback'), manualIp=find('manual-ip'), manualName=find('manual-name'), manualForm=find('manual-ip-form');
-  let data=null;
+  const intakeStatus=find('intake-status'), intakeToggle=find('intake-toggle'), intakeFeedback=find('intake-feedback');
+  let data=null, intake=null;
   const ADMIN_TEST_SENDER='5512988974666';
   const virtual=p=>/pdf|xps|onenote|fax|portprompt|file:|nul:/i.test(p.name+' '+p.port);
   const safe=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
@@ -136,6 +137,15 @@ async function configureWindowsPrinter(dialog) {
       };
     });
   }
+  function renderIntake(){
+    if(!intake)return;
+    const enabled=Boolean(intake.enabled);
+    intakeStatus.textContent=enabled
+      ? 'Assistente de coleta ativo — novas mensagens do WhatsApp 4 são interpretadas automaticamente e podem gerar pedido pago, baixa de estoque e cupom.'
+      : 'Assistente de coleta desativado — somente impressão. Novas mensagens do WhatsApp 4 ficam registradas como recepção manual, sem tentativa de identificar cliente, sem criar pedido/baixar estoque automaticamente.';
+    intakeToggle.textContent=enabled?'Desativar assistente (manter somente impressão)':'Reativar assistente de coleta';
+    intakeToggle.disabled=false;
+  }
   function renderManual(){
     const items=Array.isArray(data?.manual_network_printers)?data.manual_network_printers:[];
     if(!items.length){
@@ -159,6 +169,7 @@ async function configureWindowsPrinter(dialog) {
   async function load(){
     try{
       data=await printAgentApi('printer/windows');
+      try { intake=await printAgentApi('collection-assistant'); } catch (intakeError) { intake=null; intakeFeedback.textContent=intakeError.message; }
       find('training-label').textContent='Linhas de teste · '+(data.tests.map(n=>'final '+n.slice(-4)).join(', ')||'Nenhuma');
       sender.replaceChildren(new Option('Escolha uma linha autorizada',''));
       for(const n of data.senders.filter(n=>!data.tests.includes(n)&&n!==ADMIN_TEST_SENDER)){
@@ -166,6 +177,7 @@ async function configureWindowsPrinter(dialog) {
         sender.add(new Option(repeated?n:'Final '+n.slice(-4),n));
       }
       render();
+      renderIntake();
       renderManual();
     }catch(error){
       data=null;statusEl.textContent='Falha ao consultar os computadores.';
@@ -211,6 +223,21 @@ async function configureWindowsPrinter(dialog) {
       await load();
       feedback.textContent='Impressão pausada.';
     }catch(error){feedback.textContent=error.message;pauseBtn.disabled=false;}
+  };
+  intakeToggle.onclick=async()=>{
+    if(!intake)return;
+    const next=!Boolean(intake.enabled);
+    const message=next
+      ? 'Reativar o assistente de coleta do WhatsApp 4? As próximas mensagens voltarão a ser interpretadas e poderão identificar clientes automaticamente. As mensagens recebidas enquanto estava desativado permanecem em recepção manual.'
+      : 'Desativar o assistente de coleta do WhatsApp 4?\n\nA impressão continua funcionando para os pedidos e cupons existentes/manuais, mas novas mensagens do WhatsApp 4 não serão interpretadas, não tentarão identificar o cliente e não gerarão pedido/baixa/estoque automaticamente; ficarão registradas como recepção manual. Você pode reativar quando quiser.';
+    if(!confirm(message))return;
+    intakeToggle.disabled=true;
+    intakeFeedback.textContent='Salvando…';
+    try{
+      intake=await printAgentApi('collection-assistant','PUT',{enabled:next});
+      intakeFeedback.textContent=next?'Assistente de coleta reativado.':'Assistente de coleta desativado — somente impressão.';
+      renderIntake();
+    }catch(error){intakeFeedback.textContent=error.message;intakeToggle.disabled=false;}
   };
   find('training-save').onclick=async()=>{
     if(!data||!sender.value||!confirm('Reservar o final '+sender.value.slice(-4)+' exclusivamente para testes futuros? Essa linha deixará de gerar vendas.'))return;
@@ -293,6 +320,8 @@ async function openPrintAgent({queueOnly = false, pending = false, initialPane =
           .print-agent [data-win-config] .collector-test{border-left:3px solid #9ba4a9;padding-left:8px}
           .print-agent [data-win-config] .collector-test.test-done{border-color:#6aa57a;color:#1d5f31}
           .print-agent [data-win-config] .collector-test.test-failed,.print-agent [data-win-config] .collector-test.test-expired{border-color:#b84a4a;color:#7a1f1f}
+          .print-agent [data-win-config] .collector-intake{margin:10px 0;padding:10px;border:1px solid #b7c4cf;border-radius:5px;background:#f8fafc}
+          .print-agent [data-win-config] .collector-intake h3{margin:0 0 6px}
         </style>
         <h3>Computador coletor</h3>
         <p data-collector-status class="pa-status" role="status">Consultando computadores…</p>
@@ -300,6 +329,13 @@ async function openPrintAgent({queueOnly = false, pending = false, initialPane =
         <p class="pa-note">Escolha o computador e a impressora que vão imprimir automaticamente os cupons. Só o coletor ativo imprime; os demais ficam em espera e podem assumir com um clique.</p>
         <div class="pa-actions"><button type="button" data-collector-download>Baixar agente Windows</button><button type="button" data-collector-reload>Atualizar computadores</button><button type="button" data-collector-pause>Pausar impressão</button></div>
         <p role="status" data-collector-feedback></p>
+        <section class="collector-intake">
+          <h3>Assistente de coleta do WhatsApp 4</h3>
+          <p class="pa-status" data-intake-status role="status">Consultando…</p>
+          <p class="pa-note">Quando ativo, o sistema interpreta as mensagens das vendedoras, identifica o cliente, registra pedido pago, baixa estoque e prepara o cupom. Quando desativado, mantém somente a impressão dos pedidos/cupons existentes e manuais: novas mensagens do WhatsApp 4 ficam registradas como recepção manual, sem tentativa de identificar cliente. A opção é reversível.</p>
+          <div class="pa-actions"><button type="button" data-intake-toggle>Consultando…</button></div>
+          <p role="status" data-intake-feedback></p>
+        </section>
         <div data-collector-list></div>
         <details><summary>Impressoras de rede (IP / cabo)</summary>
           <p class="pa-note">A busca testa a porta TCP 9100 na sub-rede privada local do computador coletor, sem enviar dados de impressão. Se a impressora estiver em outra sub-rede, cadastre o IP:porta abaixo; o computador coletor precisa conseguir alcançá-la.</p>
