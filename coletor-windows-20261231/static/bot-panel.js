@@ -425,7 +425,7 @@ window.botPromoCard = function (p) {
     </div>
     <p class="fiori-tile-info">Horários em Brasília · Momento: ${escPromo(quando)}${p.tem_imagem ? ' · 🖼️ com imagem' : ''}. Deixe a data final vazia para não ter prazo final.</p>
     <div class="fiori-preview-wrap">
-      <img id="botPromo${n}_preview" alt="" class="fiori-preview-img" ${p.tem_imagem ? `src="/api/promotional-programs/${n}/image?ts=${Date.now()}"` : 'style="display:none"'} alt="Pré-visualização">
+      <img id="botPromo${n}_preview" alt="Pré-visualização" class="fiori-preview-img" ${p.tem_imagem ? `src="/api/promotional-programs/${n}/image?ts=${Date.now()}"` : 'style="display:none"'}>
       <input type="file" id="botPromo${n}_arquivo" accept="image/jpeg,image/png,image/webp,image/gif" class="fiori-file-input" onchange="botPromoImagem(${n},this)">
       <button type="button" class="fiori-btn" onclick="botPromoImagemRemover(${n})">Remover imagem</button>
     </div>
@@ -532,20 +532,8 @@ window.botPromoStatsAll = function () { for (let i = 1; i <= 5; i++) botPromoSta
 views['promos'] = async function () {
   const promos = await apiBot('/api/promotional-programs').catch(() => []);
   setTimeout(() => { try { botPromoStatsAll(); } catch (e) {} }, 120);
-  return `<div class="shell"><section class="card bot-dashboard">
-    <div class="promos-fiori-launchpad">
-      <div class="fiori-shellbar">
-        <span class="fiori-logo">ATUAL PEÇAS</span>
-        <span class="fiori-title">Atendimento Automático · Mensagens programadas</span>
-      </div>
-      <div class="fiori-content">
-        <h1 class="fiori-page-title">Mensagens programadas</h1>
-        <p class="fiori-page-subtitle">Salve até 5 mensagens independentes e defina as datas e horários do disparo automático (horário de Brasília). A mensagem é enviada automaticamente junto às respostas do bot somente enquanto estiver ativa e dentro do período/horário configurado, uma vez por cliente e canal a cada X dias — nunca em massa.</p>
-        <p class="fiori-intro"><b>Salvar</b> guarda sem ativar · <b>Salvar e programar</b> ativa o envio automático (se a data inicial for futura, começa sozinho nela) · <b>Pausar</b> interrompe.</p>
-        <div class="fiori-tile-grid" id="botPromoArea">${(promos || []).map(p => botPromoCard(p)).join('')}</div>
-      </div>
-    </div>
-  </section></div>`;
+  return `<p class="fiori-intro">Salve até 5 mensagens independentes com texto, imagem, datas e horários (Brasília). O bot entrega junto às respostas enquanto ativa, uma vez por cliente e canal a cada X dias — nunca em massa. <b>Salvar</b> guarda sem ativar · <b>Salvar e programar</b> ativa o envio automático (se a data inicial for futura, começa sozinha nela) · <b>Pausar</b> interrompe.</p>
+    <div class="fiori-tile-grid" id="botPromoArea">${(promos || []).map(p => botPromoCard(p)).join('')}</div>`;
 };
 // ---- Fim Mensagens Promocionais (UI) ----
 

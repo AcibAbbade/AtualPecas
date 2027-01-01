@@ -1,12 +1,14 @@
 /* ============================================================
    Fiori Launchpad - estilo aplicado SOMENTE à página de
-   configurações do Atendimento Automático (Mensagens programadas)
+   configurações do Atendimento Automático (aba completa,
+   com todas as suas funções: Painel e respostas, Mensagens
+   programadas, Fallbacks, Categorias, etc.)
    Reversível: removendo o link do CSS e as classes abaixo,
    a página volta ao visual anterior.
    ============================================================ */
 
 /* Raiz do Fiori Launchpad apenas dentro da seção promos */
-.promos-fiori-launchpad {
+.automatic-fiori-launchpad {
   --fiori-blue: #0070b8;
   --fiori-blue-dark: #005a9e;
   --fiori-light: #f7f7f7;
@@ -20,7 +22,7 @@
   font-family: "72", "Arial", "Helvetica", sans-serif;
 }
 
-.promos-fiori-launchpad .fiori-shellbar {
+.automatic-fiori-launchpad .fiori-shellbar {
   background: #0070b8;
   color: #fff;
   padding: 0 1rem;
@@ -31,48 +33,54 @@
   box-sizing: border-box;
 }
 
-.promos-fiori-launchpad .fiori-shellbar .fiori-logo {
+.automatic-fiori-launchpad .fiori-shellbar .fiori-logo {
   font-weight: bold;
   font-size: 1.1rem;
   letter-spacing: 0.5px;
 }
 
-.promos-fiori-launchpad .fiori-shellbar .fiori-title {
+.automatic-fiori-launchpad .fiori-shellbar .fiori-title {
   flex: 1;
   font-size: 0.95rem;
   opacity: 0.95;
 }
 
-.promos-fiori-launchpad .fiori-content {
+.automatic-fiori-launchpad .fiori-content {
   padding: 1.5rem;
   max-width: 1280px;
   margin: 0 auto;
   box-sizing: border-box;
 }
 
+/* Seletor de função dentro do frame Fiori */
+.automatic-fiori-launchpad .fiori-service-picker {
+  margin: 0 0 1.25rem;
+  max-width: 360px;
+}
+
 /* Título da página */
-.promos-fiori-launchpad .fiori-page-title {
+.automatic-fiori-launchpad .fiori-page-title {
   font-size: 1.6rem;
   font-weight: normal;
   color: #1a1a1a;
   margin: 0 0 0.25rem;
 }
 
-.promos-fiori-launchpad .fiori-page-subtitle {
+.automatic-fiori-launchpad .fiori-page-subtitle {
   font-size: 0.9rem;
   color: #606060;
   margin: 0 0 1.5rem;
 }
 
 /* Grid de tiles */
-.promos-fiori-launchpad .fiori-tile-grid {
+.automatic-fiori-launchpad .fiori-tile-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
   gap: 1rem;
 }
 
 /* Tile individual (estilo Fiori) */
-.promos-fiori-launchpad .fiori-tile {
+.automatic-fiori-launchpad .fiori-tile {
   border: 1px solid var(--fiori-border);
   border-radius: 8px;
   background: #fff;
@@ -85,26 +93,26 @@
   transition: box-shadow 0.2s, border-color 0.2s;
 }
 
-.promos-fiori-launchpad .fiori-tile:hover {
+.automatic-fiori-launchpad .fiori-tile:hover {
   box-shadow: 0 2px 8px rgba(0,0,0,0.12);
   border-color: #a8a8a8;
 }
 
 /* Cabeçalho do tile */
-.promos-fiori-launchpad .fiori-tile-header {
+.automatic-fiori-launchpad .fiori-tile-header {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
   gap: 0.5rem;
 }
 
-.promos-fiori-launchpad .fiori-tile-number {
+.automatic-fiori-launchpad .fiori-tile-number {
   font-size: 1.1rem;
   font-weight: bold;
   color: var(--fiori-blue);
 }
 
-.promos-fiori-launchpad .fiori-tile-chip {
+.automatic-fiori-launchpad .fiori-tile-chip {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
@@ -115,26 +123,26 @@
   white-space: nowrap;
 }
 
-.promos-fiori-launchpad .fiori-tile-chip[data-on="1"] {
+.automatic-fiori-launchpad .fiori-tile-chip[data-on="1"] {
   background: #e8f5e9;
   color: var(--fiori-success);
   border: 1px solid var(--fiori-success);
 }
 
-.promos-fiori-launchpad .fiori-tile-chip[data-on="0"] {
+.automatic-fiori-launchpad .fiori-tile-chip[data-on="0"] {
   background: #f5f5f5;
   color: #757575;
   border: 1px solid #bdbdbd;
 }
 
 /* Campos do Fiori */
-.promos-fiori-launchpad .fiori-field-group {
+.automatic-fiori-launchpad .fiori-field-group {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 0.75rem;
 }
 
-.promos-fiori-launchpad .fiori-field-label {
+.automatic-fiori-launchpad .fiori-field-label {
   display: block;
   font-size: 0.8rem;
   font-weight: bold;
@@ -142,9 +150,9 @@
   margin-bottom: 0.25rem;
 }
 
-.promos-fiori-launchpad .fiori-input,
-.promos-fiori-launchpad .fiori-select,
-.promos-fiori-launchpad .fiori-textarea {
+.automatic-fiori-launchpad .fiori-input,
+.automatic-fiori-launchpad .fiori-select,
+.automatic-fiori-launchpad .fiori-textarea {
   width: 100%;
   padding: 0.45rem 0.6rem;
   border: 1px solid var(--fiori-border);
@@ -154,34 +162,34 @@
   background: #fff;
 }
 
-.promos-fiori-launchpad .fiori-input:focus,
-.promos-fiori-launchpad .fiori-select:focus,
-.promos-fiori-launchpad .fiori-textarea:focus {
+.automatic-fiori-launchpad .fiori-input:focus,
+.automatic-fiori-launchpad .fiori-select:focus,
+.automatic-fiori-launchpad .fiori-textarea:focus {
   border-color: var(--fiori-blue);
   outline: 2px solid rgba(0,112,184,0.2);
 }
 
-.promos-fiori-launchpad .fiori-textarea {
+.automatic-fiori-launchpad .fiori-textarea {
   min-height: 90px;
   resize: vertical;
 }
 
 /* Subtítulo/info do tile */
-.promos-fiori-launchpad .fiori-tile-info {
+.automatic-fiori-launchpad .fiori-tile-info {
   font-size: 0.8rem;
   color: var(--fiori-subtext);
   margin-top: auto;
 }
 
 /* Ações do tile */
-.promos-fiori-launchpad .fiori-tile-actions {
+.automatic-fiori-launchpad .fiori-tile-actions {
   display: flex;
   gap: 0.5rem;
   flex-wrap: wrap;
   margin-top: 0.5rem;
 }
 
-.promos-fiori-launchpad .fiori-btn {
+.automatic-fiori-launchpad .fiori-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -198,44 +206,44 @@
   transition: background 0.15s, border-color 0.15s;
 }
 
-.promos-fiori-launchpad .fiori-btn:hover {
+.automatic-fiori-launchpad .fiori-btn:hover {
   background: #f5f5f5;
   border-color: #8f8f8f;
 }
 
-.promos-fiori-launchpad .fiori-btn.fiori-btn-primary {
+.automatic-fiori-launchpad .fiori-btn.fiori-btn-primary {
   background: var(--fiori-blue);
   color: #fff;
   border-color: var(--fiori-blue);
 }
 
-.promos-fiori-launchpad .fiori-btn.fiori-btn-primary:hover {
+.automatic-fiori-launchpad .fiori-btn.fiori-btn-primary:hover {
   background: var(--fiori-blue-dark);
 }
 
-.promos-fiori-launchpad .fiori-btn.fiori-btn-secondary {
+.automatic-fiori-launchpad .fiori-btn.fiori-btn-secondary {
   background: #fff;
   color: #32363a;
 }
 
-.promos-fiori-launchpad .fiori-btn.fiori-btn-secondary:hover {
+.automatic-fiori-launchpad .fiori-btn.fiori-btn-secondary:hover {
   background: #f5f5f5;
 }
 
-.promos-fiori-launchpad .fiori-btn-icon {
+.automatic-fiori-launchpad .fiori-btn-icon {
   padding: 0.45rem;
   min-width: unset;
 }
 
 /* Imagem de pré-visualização */
-.promos-fiori-launchpad .fiori-preview-wrap {
+.automatic-fiori-launchpad .fiori-preview-wrap {
   display: flex;
   align-items: center;
   gap: 0.75rem;
   margin-top: 0.5rem;
 }
 
-.promos-fiori-launchpad .fiori-preview-img {
+.automatic-fiori-launchpad .fiori-preview-img {
   max-height: 60px;
   max-width: 120px;
   border-radius: 4px;
@@ -243,13 +251,13 @@
   background: #f7f7f7;
 }
 
-.promos-fiori-launchpad .fiori-file-input {
+.automatic-fiori-launchpad .fiori-file-input {
   font-size: 0.85rem;
 }
 
 /* Ajustes específicos para não vazar para outras telas */
-.shell .promos-fiori-launchpad .fiori-tile .fiori-btn.primary,
-.shell .promos-fiori-launchpad .fiori-tile .fiori-btn.secondary {
+.shell .automatic-fiori-launchpad .fiori-tile .fiori-btn.primary,
+.shell .automatic-fiori-launchpad .fiori-tile .fiori-btn.secondary {
   /* neutraliza estilos legados dentro do Fiori */
   background: none !important;
   border: none !important;
@@ -257,14 +265,14 @@
 }
 
 /* Estatísticas */
-.promos-fiori-launchpad .fiori-stats {
+.automatic-fiori-launchpad .fiori-stats {
   font-size: 0.8rem;
   color: var(--fiori-subtext);
   margin-top: 0.5rem;
 }
 
 /* Aviso introdutório estilo Fiori */
-.promos-fiori-launchpad .fiori-intro {
+.automatic-fiori-launchpad .fiori-intro {
   background: #eef6fc;
   border: 1px solid #b3d9ea;
   border-radius: 6px;
@@ -274,16 +282,16 @@
   color: #1a1a1a;
 }
 
-.promos-fiori-launchpad .fiori-intro b {
+.automatic-fiori-launchpad .fiori-intro b {
   color: var(--fiori-blue);
 }
 
 /* Responsividade */
 @media (max-width: 640px) {
-  .promos-fiori-launchpad .fiori-content {
+  .automatic-fiori-launchpad .fiori-content {
     padding: 1rem;
   }
-  .promos-fiori-launchpad .fiori-tile-grid {
+  .automatic-fiori-launchpad .fiori-tile-grid {
     grid-template-columns: 1fr;
   }
 }
