@@ -17,6 +17,7 @@
 | `MELHORIAS_PREVENTIVAS_20270101.md` | Teste de impressão pelo painel, alerta de coletor offline, polling adaptativo para vários PCs, diagnóstico de pré-requisitos e rollback (agente v20261231.15) |
 | `CANCELAMENTO_PEDIDOS_SENHA_FINANCEIRO.md` | Cancelamento de pedido com a mesma senha do Financeiro (validação no servidor, bloqueio de tentativas, auditoria, testes e rollback) |
 | `BOT_FECHAMENTO_ANO_NOVO_20270101.md` | Correção do aviso de fechamento do bot no Ano Novo: usa a mensagem promocional original (fechado 1º e 2 de janeiro; retorno 4 de janeiro em horário normal), configuração de fechamentos programados, testes nas 3 sessões e rollback |
+| `MENSAGENS_PROGRAMADAS_PAINEL_20270101.md` | Menu Mensagens programadas em Configurações → Atendimento Automático, datas/horários em Brasília, salvar/programar/pausar, entrega automática de campanhas restaurada no bot-api, verificação do histórico de almoço/sábado e rollback |
 | `coletor-windows-20261231/MANIFEST_SHA256.txt` | Manifesto SHA-256 dos fontes/documentos para conferência na recuperação |
 | `MEMORIA_ATUALPECAS_20261231.md` | Memória consolidada do projeto em 31/12/2026 (ambiente, bot, impressão, pendências) |
 | `ESPEC_CUPOM_LAYOUT.md` | Especificação resumida do layout do cupom (histórico) |

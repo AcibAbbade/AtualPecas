@@ -1,0 +1,63 @@
+--- a/main.py
++++ b/main.py
+@@ -13655,12 +13655,37 @@
+     return texto or None
+ 
+ 
++def _promo_data_brasil(valor, *, fim=False):
++    """Aceita AAAA-MM-DD ou ISO; datas puras viram início/fim do dia em Brasília."""
++    texto = _promo_limpa(valor)
++    if not texto:
++        return None
++    try:
++        if (len(texto) == 10 and texto[4] == "-" and texto[7] == "-"
++                and texto.replace("-", "").isdigit()):
++            dt = datetime.strptime(texto, "%Y-%m-%d")
++            if fim:
++                dt = dt.replace(hour=23, minute=59, second=59)
++            return dt.replace(tzinfo=BRAZIL_TZ)
++        if texto.endswith("Z"):
++            texto = texto[:-1] + "+00:00"
++        dt = datetime.fromisoformat(texto)
++        if dt.tzinfo is None:
++            dt = dt.replace(tzinfo=BRAZIL_TZ)
++        return dt.astimezone(BRAZIL_TZ)
++    except ValueError as exc:
++        raise HTTPException(status_code=422, detail="Data inválida; use AAAA-MM-DD") from exc
++
++
+ @app.get("/api/promotional-programs")
+ def promo_listar(request: Request):
+     with db() as conn:
+         rows = conn.execute(
+             """SELECT program_number, title, message_text, image_url,
+-                      active, start_date, end_date, send_when, repeat_every_days,
++                      active,
++                      to_char(start_date AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD"T"HH24:MI:SS') || '-03:00' AS start_date,
++                      to_char(end_date AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD"T"HH24:MI:SS') || '-03:00' AS end_date,
++                      send_when, repeat_every_days,
+                       send_after_time::text AS send_after_time,
+                       send_before_time::text AS send_before_time,
+                       (image_base64 IS NOT NULL) AS tem_imagem,
+@@ -13676,6 +13701,10 @@
+     send_when = str(payload.get("send_when") or "first_contact")
+     if send_when not in _PROMO_SEND_WHEN:
+         raise HTTPException(status_code=422, detail="send_when inválido")
++    inicio = _promo_data_brasil(payload.get("start_date"))
++    fim = _promo_data_brasil(payload.get("end_date"), fim=True)
++    if inicio and fim and fim < inicio:
++        raise HTTPException(status_code=422, detail="A data final do disparo deve ser igual ou posterior à data inicial")
+     try:
+         repeat = max(1, min(365, int(payload.get("repeat_every_days") or 1)))
+     except (TypeError, ValueError):
+@@ -13693,8 +13722,8 @@
+                 (payload.get("message_text") or "").strip()[:2000],
+                 _promo_limpa(payload.get("image_url")),
+                 bool(payload.get("active")),
+-                _promo_limpa(payload.get("start_date")),
+-                _promo_limpa(payload.get("end_date")),
++                inicio,
++                fim,
+                 send_when,
+                 repeat,
+                 _promo_limpa(payload.get("send_after_time")),
