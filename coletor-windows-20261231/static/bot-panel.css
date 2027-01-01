@@ -1,0 +1,61 @@
+/* Painel do BOT — dashboard responsivo (2026-11-27) */
+.bot-dashboard .bot-metrics{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin:10px 0 16px}
+.bot-dashboard .bot-metric{display:grid;gap:2px;padding:10px;border:1px solid #e0e5ea;border-radius:10px;background:#fff}
+.bot-dashboard .bot-metric small{font-size:11px;color:#5b6773}
+.bot-dashboard .bot-metric b{font-size:19px;color:#2d3742}
+.bot-dashboard .bot-grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:14px;align-items:start}
+.bot-dashboard .bot-card{min-width:0;padding:12px;border:1px solid #e0e5ea;border-radius:10px;background:#fff}
+.bot-dashboard .bot-card h3{margin:0 0 4px;font-size:15px}
+.bot-dashboard .bot-search{display:flex;gap:6px;align-items:center;margin:8px 0}
+.bot-dashboard .bot-search .input{flex:1 1 auto;min-width:0}
+.bot-dashboard .bot-results{max-height:190px;overflow:auto;margin:6px 0}
+.bot-dashboard .bot-pick-list{display:grid;gap:5px}
+.bot-dashboard .bot-pick{display:grid;gap:2px;text-align:left;padding:6px 8px;border:1px solid #d9e0e7;border-radius:8px;background:#fff;cursor:pointer}
+.bot-dashboard .bot-pick:hover{border-color:#258a52;background:#f4fbf6}
+.bot-dashboard .bot-pick small{color:#5b6773}
+.bot-dashboard .bot-alias-form{margin:8px 0}
+.bot-dashboard .bot-actions{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.bot-dashboard .table{width:100%;font-size:12px}
+.bot-dashboard .table th,.bot-dashboard .table td{padding:5px 6px;line-height:1.25}
+.bot-dashboard .table-wrap{max-height:280px;overflow:auto}
+@media(max-width:1000px){.bot-dashboard .bot-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}.bot-dashboard .bot-grid{grid-template-columns:1fr}}
+@media(max-width:640px){.bot-dashboard .bot-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.bot-keyword-form{display:grid;gap:6px;margin:6px 0}
+.bot-keyword-form textarea{width:100%;resize:vertical}
+
+/* A navegação de retorno conserva a altura do botão; o painel recebe a altura restante. */
+html#atual-pecas-ui body.panel-authenticated #app > .toolbar:has(+ .card) {
+  flex: 0 0 auto;
+}
+.bot-dashboard .bot-fallback-panel { grid-column: 1 / -1; }
+.bot-fallback-split { display: grid; grid-template-columns: minmax(10rem, 1fr) minmax(0, 2fr); gap: 12px; margin-block: 8px; }
+.bot-fallback-list { display: grid; align-content: start; gap: 4px; max-height: 20rem; overflow: auto; }
+.bot-fallback-list button { display: grid; gap: 2px; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.bot-fallback-list button[aria-pressed=true] { box-shadow: inset 3px 0 currentColor; }
+.bot-fallback-details { min-width: 0; padding-inline: 10px; border-inline-start: 1px solid currentColor; }
+.bot-fallback-details h4 { margin: 0; }
+.bot-fallback-details dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 8px; }
+.bot-fallback-details dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 640px) { .bot-fallback-split { grid-template-columns: 1fr; } }
+
+.bot-grid.bot-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: .5rem;
+  align-items: start;
+}
+
+.bot-review-pages { display:flex; flex-wrap:wrap; gap:3px; margin-block:.5rem; }
+.bot-review-pages button[aria-pressed=true] { background:var(--ficha-acento,#31576a); color:white; }
+.bot-dashboard .bot-grid > [data-bot-page] { grid-column:1/-1; }
+.bot-dashboard .bot-grid > [data-bot-page][hidden] { display:none!important; }
+html#atual-pecas-ui body dialog.bot-rule-dialog { position:fixed; inset:0; margin:auto; box-sizing:border-box; width:min(34rem,calc(100% - 1rem)); height:max-content; max-height:calc(100dvh - 1rem); padding:.5rem; overflow:auto; }
+.bot-rule-dialog::backdrop { background:#1119; }
+.bot-rule-fields { display:grid; gap:.5rem; padding:.5rem; }
+.bot-rule-fields label { display:grid; gap:.15rem; min-width:0; }
+.bot-rule-conditions { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(9rem,100%),1fr)); gap:.5rem; }
+.bot-rule-fields textarea.input { width:100%; max-width:100%; box-sizing:border-box; }
+.bot-rule-fields .bot-actions { display:flex; gap:.3rem; flex-wrap:wrap; }
+.bot-rule-fields p { margin:.2rem 0; white-space:pre-wrap; overflow-wrap:anywhere; }
+.bot-rule-fields [role=status]:empty { display:none; }
+.bot-rule-example,.bot-rule-fields [data-preview] { padding:.4rem; border:1px solid #a6a6a6; }
