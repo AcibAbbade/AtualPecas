@@ -228,3 +228,11 @@
 
 - A linha-resumo (`30 dias · Total dos 4 canais: ... · Valor estimado para usar a API Oficial do WhatsApp: ...`) e a explicação do cálculo foram movidas para **abaixo dos 4 iPhones**, dentro do painel Canais (continuam centralizadas, com uma linha de espaço entre os textos).
 - Verificado no navegador: `atualizado.y=478` após `phonesBottom=468`, texto centralizado, sem rolagem externa/interna.
+
+## Revisão 27 — textos maiores, duas linhas de espaço e iPhones mais abaixo (02/01/2027)
+
+- Aumentada a fonte do resumo e da explicação em **+2 pt**: resumo `0,6rem` → `0,77rem` (12,32px) e explicação `0,58rem` → `0,75rem` (12px).
+- Adicionado **espaço de duas linhas em branco** entre o resumo e a explicação e abaixo de cada texto (`gap/margin-bottom: 2.4em` ≈ 29px; verificado `gap=29,57px`, `resumo margin-bottom=29,57px`, `explica margin-bottom=28,8px`).
+- Adicionado **espaço de 4 linhas na parte superior dos iPhones** (`padding-top: calc(.5cqw + 4em)` = 60,98px), fazendo os 4 aparelhos descerem (`phoneTop=61px`); em iframes com altura ≤560px há regra compacta para continuar sem rolagem.
+- Verificado no navegador (1116×934): `outerScroll=[]`, `innerScroll=[]`, `innerDoc=[714,714]`, 4 iPhones sem clipping; texto centralizado abaixo dos aparelhos.
+- Patch: `coletor-windows-20261231/canais_whatsapp_texto_espacado_20270102.patch`; backup `/home/backups/atualpecas/canais-texto-espacado-20270102/`.

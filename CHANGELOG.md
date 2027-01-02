@@ -3,6 +3,13 @@
 Formato inspirado em Keep a Changelog e Versionamento Semântico (SemVer).
 Escopo deste changelog: painel operacional (`atual-pecas-basic`), atendimento automático (Canais WhatsApp/WA4) e coletor de impressão.
 
+## [1.2.4] - 2027-01-02
+
+### Changed
+- Canais WhatsApp: fonte do resumo/explicação aumentada em **+2 pt** (resumo 12,32px; explicação 12px), com **duas linhas em branco** entre os textos e abaixo deles.
+- iPhones deslocados para baixo com **4 linhas de espaço** no topo (`padding-top` ~61px), mantendo o layout sem rolagem externa/interna (regra compacta para iframe ≤560px).
+- Documentação revisão 27 em `CANAIS_WHATSAPP_IPHONE_20270101.md`; patch `canais_whatsapp_texto_espacado_20270102.patch`; backup `/home/backups/atualpecas/canais-texto-espacado-20270102/`.
+
 ## [1.2.3] - 2027-01-02
 
 ### Changed
