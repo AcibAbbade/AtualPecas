@@ -58,3 +58,16 @@ Ao verificar a tela publicada, os arquivos JS no servidor já continham o Fiori,
 ```
 
 Verificação após o ajuste: HTML servido em `/painel-operacional/` traz as três ocorrências de `fiori-automatico-20270101`; `management-panel.js` servido contém `automatic-fiori-launchpad` e `fiori-shellbar`; `bot-panel.js` servido contém `fiori-tile`; CSS em `/painel-operacional/static/fiori-launchpad-automatico.css` responde **200**; health `200 {"status":"ok","sessions":4}`. Se algum navegador ainda exibir a tela antiga, um recarregamento forçado (Ctrl+F5) resolve.
+
+## 7. Navegação real pela tela (01/01/2027)
+
+A tela foi navegada no navegador autenticado (login administrativo) por todas as funções do Atendimento Automático: Painel e respostas (abas Mensagens coletadas, Respostas, Apelidos de produtos, Resumo da coleta, Mensagens programadas, Rodapé), Mensagens programadas, Fallbacks e atendimento, Categorias atendidas, Relacionamentos, Produtos exibidos, Testar conversa e Canais WhatsApp.
+
+Ajustes feitos a partir da observação:
+1. O CSS Fiori era carregado antes de `uniform-fields.css`/`fichario.css`/`lookup-controls.css`, que limitavam os campos a 30ch; o link foi movido para o final do body (após `lookup-controls.css`) e foram adicionadas regras de alta especificidade (`#app#app#app#app .automatic-fiori-launchpad ...`) para inputs, selects, textareas e botões somente dentro do frame Fiori.
+2. Rótulos dos campos passaram a ficar acima do campo (`display:flex; flex-direction:column`), campos com largura 100%, texto alinhado à esquerda e fonte herdada.
+3. Botões do card de Mensagens programadas passaram a usar o azul/branco Fiori em vez do roxo do tema legado.
+4. Títulos internos repetidos (ex.: "Painel e respostas" e "Testar conversa") passaram a ser ocultados quando iguais ao título da função, estendendo o seletor `management-repeated-heading` para `.automatic-fiori-launchpad .fiori-content h2`.
+5. Revs atualizados (`fiori-automatico-20270101-v2/v3/v4` conforme ajuste) para evitar cache.
+
+Observações sem impacto: `/favicon.ico` retorna 404 (global do painel); Categorias atendidas leva alguns segundos para carregar; Canais WhatsApp usa iframe com rolagem interna; houve um 502 transitório do Cloudflare durante o restart do painel, normalizado em seguida. Nenhum dado foi alterado durante a navegação.

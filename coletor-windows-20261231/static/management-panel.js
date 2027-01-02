@@ -264,7 +264,7 @@
           ? 'Financeiro e estatísticas'
           : sections.find(([key]) => key === selected)?.[1] || 'Gestão';
     const currentTitle = title?.textContent?.split(' · ').at(-1)?.trim();
-    document.querySelectorAll?.('.management-screen .shell h2, .records-workspace .supplier-page h2').forEach(heading => {
+    document.querySelectorAll?.('.management-screen .shell h2, .records-workspace .supplier-page h2, .automatic-fiori-launchpad .fiori-content h2').forEach(heading => {
       heading.classList.toggle('management-repeated-heading', heading.textContent.trim() === currentTitle);
     });
   };

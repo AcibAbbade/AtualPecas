@@ -143,7 +143,9 @@
 }
 
 .automatic-fiori-launchpad .fiori-field-label {
-  display: block;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   font-size: 0.8rem;
   font-weight: bold;
   color: #32363a;
@@ -294,4 +296,92 @@
   .automatic-fiori-launchpad .fiori-tile-grid {
     grid-template-columns: 1fr;
   }
+}
+
+
+/* ============================================================
+   Neutraliza os limites globais de largura (uniform-fields.css)
+   SOMENTE dentro do frame Fiori do Atendimento Automático.
+   ============================================================ */
+#app#app#app#app .automatic-fiori-launchpad input.fiori-input,
+#app#app#app#app .automatic-fiori-launchpad select.fiori-select,
+#app#app#app#app .automatic-fiori-launchpad textarea.fiori-textarea {
+  display: block !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+  font-family: inherit !important;
+  font-size: 0.9rem !important;
+  padding: 0.45rem 0.6rem !important;
+  border: 1px solid var(--fiori-border) !important;
+  border-radius: 4px !important;
+  background: #fff !important;
+  color: #32363a !important;
+  text-align: left !important;
+}
+
+#app#app#app#app .automatic-fiori-launchpad input.fiori-input[type="number"],
+#app#app#app#app .automatic-fiori-launchpad input.fiori-input[type="time"],
+#app#app#app#app .automatic-fiori-launchpad input.fiori-input[type="date"] {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+}
+
+#app#app#app#app .automatic-fiori-launchpad textarea.fiori-textarea {
+  min-height: 96px !important;
+  resize: vertical !important;
+  line-height: 1.45 !important;
+}
+
+#app .automatic-fiori-launchpad .fiori-service-picker .fiori-select {
+  width: 100% !important;
+  max-width: 100% !important;
+}
+
+
+/* ============================================================
+   Botões Fiori (neutraliza o tema legado roxo dentro do frame)
+   ============================================================ */
+#app#app#app#app .automatic-fiori-launchpad .fiori-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 0.4rem !important;
+  padding: 0.45rem 1rem !important;
+  border: 1px solid var(--fiori-border) !important;
+  border-radius: 4px !important;
+  font-family: inherit !important;
+  font-size: 0.85rem !important;
+  font-weight: bold !important;
+  line-height: 1.3 !important;
+  color: #32363a !important;
+  background: #fff !important;
+  box-shadow: none !important;
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+  width: auto !important;
+  min-width: 0 !important;
+  cursor: pointer !important;
+}
+
+#app#app#app#app .automatic-fiori-launchpad .fiori-btn.fiori-btn-primary {
+  background: var(--fiori-blue) !important;
+  color: #fff !important;
+  border-color: var(--fiori-blue) !important;
+}
+
+#app#app#app#app .automatic-fiori-launchpad .fiori-btn.fiori-btn-primary:hover {
+  background: var(--fiori-blue-dark) !important;
+}
+
+#app#app#app#app .automatic-fiori-launchpad .fiori-btn.fiori-btn-secondary {
+  background: #fff !important;
+  color: #32363a !important;
+}
+
+#app#app#app#app .automatic-fiori-launchpad .fiori-btn:disabled {
+  opacity: 0.6 !important;
+  cursor: default !important;
 }
