@@ -25,6 +25,7 @@
 | `CANAIS_WHATSAPP_4_APARELHOS_20270101.md` | Tela Canais WhatsApp (Atendimento Automático) exibindo os 4 aparelhos juntos na mesma tela, grade compacta de 4 colunas sem rolagem e contagem de 4 canais (WhatsApp 1 a 4) |
 | `FIORI_LAUNCHPAD_ATENDIMENTO_AUTOMATICO_20270101.md` | Estilo Fiori Launchpad na página de configurações do menu Atendimento Automático (aba completa, com todas as funções): shellbar, título da função, seletor restilizado, tiles em Mensagens programadas; classe condicional `automatic-fiori-launchpad`, reversível, sem afetar outras abas/telas |
 | `WA4_ASSISTENTE_FASE1_20270101.md` | Fase 1 do assistente de coleta do WhatsApp 4: verificação de cliente por nome/comercial/telefone/aliases, cliente técnico oculto, confirmação/telefone uma única vez, opção 1, outbox persistente, mesclagem manual de clientes com auditoria/rollback, testes e rollback |
+| `VERIFICACAO_PRODUCAO_GITHUB_20270101.md` | Conferência SHA-256 entre produção (container) e GitHub dos arquivos de código/estáticos do painel; versão 1.2.1 |
 | `LOGS_IMPRESSAO_20270101.md` | Gerador de logs de impressão (cliente encontrado S/N, operador atualizou S/N, impressão concluída S/N, data/hora, pedido, impressora/estação, vias, job, detalhes), exportação CSV/TXT/JSON, limpeza manual e retenção automática configurável |
 | `CHANGELOG.md` | Histórico versionado das releases (SemVer); `[1.1.0]` consolidada em 01/01/2027 |
 | `VERSION` | Versão atual do repositório/release (`1.1.0`) |

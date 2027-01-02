@@ -3,6 +3,12 @@
 Formato inspirado em Keep a Changelog e Versionamento Semântico (SemVer).
 Escopo deste changelog: painel operacional (`atual-pecas-basic`), atendimento automático (Canais WhatsApp/WA4) e coletor de impressão.
 
+## [1.2.1] - 2027-01-01
+
+### Changed
+- Sincronização completa do GitHub com a produção: adicionadas cópias versionadas e idênticas dos arquivos de produção `main.py`, `whatsapp_canais_ui.py`, `static/orders-panel.js`, `static/store-panel.js` e `static/index.html` em `coletor-windows-20261231/`, com hashes SHA-256 no manifesto e relatório `VERIFICACAO_PRODUCAO_GITHUB_20270101.md`.
+- Conferência por SHA-256 dos 14 arquivos de código/estáticos em produção: todos idênticos aos do repositório.
+
 ## [1.2.0] - 2027-01-01
 
 ### Added

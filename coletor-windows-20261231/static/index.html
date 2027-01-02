@@ -1,0 +1,471 @@
+<!doctype html>
+<html id="atual-pecas-ui" lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Atual Peças · Painel</title>
+  <link rel="stylesheet" href="/static/styles.css?rev=20261206-contraste-bot">
+  <link rel="stylesheet" href="/static/supplier-exchange.css?rev=reconciled-20261103-a2c06a2f17">
+  <link rel="stylesheet" href="/static/desktop-sap-polish.css?rev=20261205-ficha-assuntos-v1">
+  <link rel="stylesheet" href="/static/viewport-fit.css?rev=limites-responsivos-v1">
+  <link id="shopping-a4-style" rel="stylesheet" href="/static/shopping-a4.css?rev=e40a0b121aad">
+  <link rel="stylesheet" href="/static/document-preview.css?rev=a4-minimos-20261107-v1">
+  <link rel="stylesheet" href="/static/management-panel.css?rev=20261206-financeiro-integrado">
+  <link rel="stylesheet" href="/static/order-catalog-settings.css?rev=reconciled-20261103-764c19cbe6">
+  <link rel="stylesheet" href="/static/catalog-visibility-settings-ui.css?rev=visibility-tree-20261108-v1">
+  <link rel="stylesheet" href="/static/catalog-source-settings-ui.css?rev=source-state-20261108-v1">
+  <link rel="stylesheet" href="/static/login-brand.css?rev=reconciled-20261103-9070933a39">
+  <link rel="stylesheet" href="/static/return-customer-flow.css?rev=20261205-layout-operacional-v1">
+  <link rel="stylesheet" href="/static/operational-lists-ux.css?rev=20261205-ficha-assuntos-v1">
+  <link rel="stylesheet" href="/static/orders-density.css?rev=reconciled-20261103-b56741b6fb">
+  <link rel="stylesheet" href="/static/order-finalization.css?rev=reconciled-20261103-dcaa8ade3d">
+  <link rel="stylesheet" href="/static/returns-table-layout.css?rev=reconciled-20261103-e439600a92">
+  <link rel="stylesheet" href="/static/returns-order-modal.css?rev=reconciled-20261103-14cd67a935">
+  <link rel="stylesheet" href="/static/inventory-products-filter-row.css?rev=produtos-cobertura-v2">
+  <link rel="stylesheet" href="/static/mobile-stock-responsive.css?rev=8b7e3f9d2de0">
+  <link rel="stylesheet" href="/static/atendimento-compact-sheet.css?rev=20261205-produtos-colunas">
+  
+  <style id="atendimento-filtros-simetricos-v1">
+    /* O texto dos rótulos continua disponível para leitores de tela. */
+    body.panel-authenticated:not(.panel-mobile-stock-mode) .sales-catalog-card .sales-filter-grid > :is(.sales-search-field,.sales-filter-field) > span {
+      position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;
+    }
+    body.panel-authenticated:not(.panel-mobile-stock-mode) .sales-catalog-card .sales-filter-grid > :is(.sales-search-field,.sales-filter-field) {
+      position:relative;gap:0;align-self:end;min-width:0;
+    }
+    body.panel-authenticated:not(.panel-mobile-stock-mode) .sales-catalog-card .sales-filter-grid :is(input,select) {
+      box-sizing:border-box;width:100%;min-width:0;height:32px;min-height:32px;
+    }
+    body.panel-authenticated:not(.panel-mobile-stock-mode) .sales-order-card .sales-customer-row > .sales-order-field {
+      gap:0;font-size:0;line-height:0;
+    }
+    body.panel-authenticated:not(.panel-mobile-stock-mode) .sales-order-card .sales-customer-row > .sales-order-field .customer-autocomplete {
+      min-width:0;font-size:12px;line-height:normal;
+    }
+    body.panel-authenticated:not(.panel-mobile-stock-mode) .sales-order-card .sales-customer-row > .sales-order-field .input {
+      box-sizing:border-box;height:32px;min-height:32px;
+    }
+    body.panel-authenticated .sidebar-logout {
+      display:flex;align-items:center;gap:10px;width:100%;min-height:34px;margin-top:8px;
+      padding:6px 10px;border:1px solid rgba(255,255,255,.42);border-radius:5px;
+      background:transparent;color:#fff;font:600 12px Tahoma,"Segoe UI",sans-serif;
+      text-align:left;cursor:pointer;
+    }
+    body.panel-authenticated .sidebar-logout:hover,
+    body.panel-authenticated .sidebar-logout:focus-visible {background:rgba(255,255,255,.13);outline-color:currentColor}
+    body.panel-authenticated .sidebar-logout[hidden] {display:none}
+    body.panel-authenticated .app-layout.sidebar-collapsed .sidebar-logout {justify-content:center;padding-inline:4px}
+    body.panel-authenticated .app-layout.sidebar-collapsed .sidebar-logout-label {position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
+    /* Mobile de contagem ocupa a tela pequena e nao se expande em telas largas. */
+    body.panel-authenticated.panel-mobile-stock-mode .app-layout {width:100%;max-width:480px;min-width:0;margin-inline:auto;resize:none}
+    body.panel-authenticated.panel-mobile-stock-mode .workspace {width:100%;min-width:0}
+    body.panel-authenticated.panel-mobile-stock-mode :is(input,textarea,select) {max-width:100%;box-sizing:border-box}
+    body.panel-authenticated:not(.panel-mobile-stock-mode) .shopping-filters {grid-template-columns:minmax(160px,1.5fr) repeat(3,minmax(120px,1fr)) minmax(110px,.8fr) auto}
+    @media(max-width:1199px){body.panel-authenticated:not(.panel-mobile-stock-mode) .shopping-filters {grid-template-columns:repeat(2,minmax(0,1fr))}}
+    body.panel-authenticated.panel-mobile-stock-mode .mobile-panel-navigation {grid-template-columns:repeat(3,minmax(0,1fr))}
+    body.panel-authenticated.panel-mobile-stock-mode .mobile-panel-navigation button {min-width:0}
+    .settings-sitemap {margin:10px 0;border:1px solid #c7cdd5;border-radius:5px;background:#fff;color:#17324b}
+    .settings-sitemap > summary {padding:9px 12px;cursor:pointer;font-weight:700;background:#f4f6f8}
+    .settings-sitemap[open] > summary {border-bottom:1px solid #c7cdd5}
+    .settings-sitemap-content {padding:12px}
+    .settings-sitemap-content > p {margin:0 0 10px}
+    .settings-sitemap-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}
+    .settings-sitemap-grid > section {padding:10px;border:1px solid #d5dce3;border-radius:4px;background:#fff}
+    .settings-sitemap-grid h3 {margin:0 0 7px;font-size:14px}
+    .settings-sitemap-grid p {margin:0 0 7px;line-height:1.4}
+    .settings-sitemap-grid small {display:block;color:#556879;line-height:1.35}
+    body.panel-authenticated .sidebar .nav-icon {display:inline-flex;flex:0 0 22px;align-items:center;justify-content:center;line-height:0}
+    body.panel-authenticated .sidebar .nav-icon svg {display:block;width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+    body.panel-authenticated .app-layout.sidebar-collapsed .sidebar .nav-icon {width:22px;flex-basis:22px}
+    @media (min-width:761px) {
+      body.panel-authenticated.panel-sales-view:not(.panel-mobile-stock-mode) .topbar {display:none}
+      body.panel-authenticated.panel-sales-view:not(.panel-mobile-stock-mode) .sales-workbench-grid {height:calc(100dvh - 59px)}
+      body.panel-authenticated .access-admin-shell .access-permission-groups {gap:7px;margin:9px 0}
+      body.panel-authenticated .access-admin-shell .access-user-create {gap:7px}
+    }
+    body.panel-authenticated .sales-catalog-title {margin:0 0 5px;font-size:15px;line-height:1.15;color:var(--accent,#4e236e)}
+    #panel-user-edit-form {width:min(100%,760px);max-height:calc(100dvh - 150px);overflow-y:auto}
+    #panel-user-edit-form .access-level-fields {display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;align-items:end}
+    #panel-user-edit-form .access-user-permissions {margin:9px 0;max-height:43dvh;overflow:auto;border:1px solid #ccd2d9;border-radius:5px;padding:7px}
+    #panel-user-edit-form .access-user-permissions summary {font-weight:700;cursor:pointer}
+    #panel-user-edit-form .access-permission-group {margin:6px 0;padding:6px}
+    #panel-user-edit-form .access-permission-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:5px}
+    /* Título compacto apenas na área de canais; os demais menus não mudam. */
+    body.panel-authenticated:has(.management-screen[data-management-section="channels"]) .topbar {min-height:30px;padding:3px 10px}
+    body.panel-authenticated:has(.management-screen[data-management-section="channels"]) .topbar h1 {font-size:14px;line-height:1.25;white-space:normal}
+  </style>
+<style id="quick-sale-controls-20261122-v3">
+  body.panel-authenticated:not(.panel-mobile-stock-mode) .sales-catalog-card .sales-filter-grid {
+    display:flex;flex-wrap:nowrap;align-items:flex-end;gap:6px;overflow-x:auto;padding-bottom:1px;
+  }
+  body.panel-authenticated:not(.panel-mobile-stock-mode) .sales-catalog-card .sales-filter-subcategory_id {flex:0 1 135px;min-width:110px}
+  body.panel-authenticated:not(.panel-mobile-stock-mode) .sales-catalog-card .sales-filter-brand_id {flex:0 1 140px;min-width:115px}
+  body.panel-authenticated:not(.panel-mobile-stock-mode) .sales-catalog-card .sales-filter-model_search {flex:1 1 205px;min-width:150px}
+  body.panel-authenticated:not(.panel-mobile-stock-mode) .sales-catalog-card .sales-filter-supplier_id {flex:0 1 145px;min-width:120px}
+  body.panel-authenticated:not(.panel-mobile-stock-mode) .sales-catalog-card .sales-search-submit {
+    display:inline-flex;flex:0 0 34px;align-items:center;justify-content:center;width:34px;min-width:34px;
+    height:32px;min-height:32px;padding:0;white-space:nowrap;font-size:12px;
+  }
+  body.panel-authenticated:not(.panel-mobile-stock-mode) .sales-catalog-card .sales-search-submit svg {
+    display:block;width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;
+  }
+  @media(max-width:760px) {
+    body.panel-authenticated:not(.panel-mobile-stock-mode) .sales-catalog-card .sales-filter-grid {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);overflow:visible}
+    body.panel-authenticated:not(.panel-mobile-stock-mode) .sales-catalog-card .sales-filter-model_search {grid-column:1/-1}
+  }
+</style>
+<style id="atual-visual-20261106-v3">/* Navegação compacta para operação em telas pequenas; o modo de contagem possui layout próprio. */
+@media (max-width: 760px) {
+  body.panel-authenticated:not(.panel-mobile-stock-mode) .sidebar {
+    grid-template-columns: 52px minmax(0, 1fr);
+    align-items: start;
+    gap: 4px 6px;
+  }
+  body.panel-authenticated:not(.panel-mobile-stock-mode) .sidebar .brand {
+    width: 52px;
+    height: auto;
+    margin: 3px 0 0;
+    align-self: start;
+  }
+  body.panel-authenticated:not(.panel-mobile-stock-mode) .sidebar .tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px;
+    padding: 4px;
+  }
+  body.panel-authenticated:not(.panel-mobile-stock-mode) .sidebar .tabs button {
+    min-height: 44px !important;
+    padding: 6px;
+    line-height: 1.15;
+  }
+  body.panel-authenticated:not(.panel-mobile-stock-mode) .sidebar-logout {
+    min-height: 40px;
+    margin-top: 0;
+  }
+  body.panel-authenticated:not(.panel-mobile-stock-mode) .sidebar-theme-bar {
+    margin-top: 0;
+  }
+  body.panel-authenticated:not(.panel-mobile-stock-mode) #app .workflow-subnav {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: visible;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+    white-space: normal;
+    padding: 6px;
+  }
+  body.panel-authenticated:not(.panel-mobile-stock-mode) #app .workflow-subnav button {
+    width: 100%;
+    min-height: 44px !important;
+    white-space: normal;
+  }
+  body.panel-authenticated:not(.panel-mobile-stock-mode) #app .management-screen .workflow-subnav button {
+    min-height: 44px !important;
+  }
+  body.panel-authenticated:not(.panel-mobile-stock-mode) :focus-visible {
+    outline: 3px solid #a854c6;
+    outline-offset: 2px;
+  }
+}
+
+/* Ajustes de apresentação em telas operacionais amplas. */
+@media (min-width: 761px) {
+  body.panel-authenticated:not(.panel-mobile-stock-mode) .modal > form[onsubmit^="saveCustomer("] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 320px));
+    justify-content: start;
+    gap: 8px 12px;
+  }
+  body.panel-authenticated:not(.panel-mobile-stock-mode) .modal > form[onsubmit^="saveCustomer("] > .field-label {
+    min-width: 0;
+    margin: 0;
+  }
+  body.panel-authenticated:not(.panel-mobile-stock-mode) .modal > form[onsubmit^="saveCustomer("] > p {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+  body.panel-authenticated:not(.panel-mobile-stock-mode) .modal > form[onsubmit^="saveDeviceModel("] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 320px));
+    justify-content: start;
+    gap: 8px 12px;
+  }
+  body.panel-authenticated:not(.panel-mobile-stock-mode) .modal > form[onsubmit^="saveDeviceModel("] > .field-label {
+    min-width: 0;
+    margin: 0;
+  }
+  body.panel-authenticated:not(.panel-mobile-stock-mode) .modal > form[onsubmit^="saveDeviceModel("] > .field-label:has([name="aliases"]),
+  body.panel-authenticated:not(.panel-mobile-stock-mode) .modal > form[onsubmit^="saveDeviceModel("] > p {
+    grid-column: 1 / -1;
+  }
+  body.panel-authenticated:not(.panel-mobile-stock-mode) .modal > form[onsubmit^="saveSupplier("] :is(textarea[name="notes"], select[name="active"]) {
+    width: 100%;
+    max-width: 640px;
+  }
+  body.panel-authenticated:not(.panel-mobile-stock-mode) .modal > form[onsubmit^="saveSupplier("] select[name="active"] {
+    max-width: 160px;
+  }
+}
+
+@media (min-width: 1101px) {
+  body.panel-authenticated[data-ap-theme] .orders-search-toolbar {
+    grid-template-columns: minmax(180px, 280px) minmax(150px, 230px) 150px 150px 180px auto;
+    justify-content: start;
+  }
+  body.panel-authenticated #app .access-admin-shell .access-user-create {
+    grid-template-columns: repeat(4, minmax(140px, 220px)) max-content;
+    justify-content: start;
+  }
+}
+@media (min-width: 1250px) {
+  body.panel-authenticated:not(.panel-mobile-stock-mode) #app .management-screen .shopping-page > .shopping-filters {
+    grid-template-columns: minmax(180px, 280px) repeat(3, minmax(130px, 200px)) minmax(100px, 120px) max-content;
+    justify-content: start;
+  }
+  body.panel-authenticated:not(.panel-mobile-stock-mode) #app .supplier-exchange-primary-filters {
+    grid-template-columns: minmax(180px, 280px) repeat(2, minmax(130px, 200px)) minmax(130px, 170px) minmax(140px, 200px) max-content;
+    justify-content: start;
+  }
+  body.panel-authenticated:not(.panel-mobile-stock-mode) #app .supplier-exchange-more-filters > div {
+    grid-template-columns: repeat(5, minmax(130px, 200px));
+    justify-content: start;
+  }
+}
+</style>
+  <style id="quick-sale-search-loading-20261122-v1">
+    .sales-search-loading {
+      position:fixed;inset:0;z-index:100000;display:grid;place-items:center;
+      padding:16px;background:rgba(24,17,31,.28);backdrop-filter:blur(1px);
+    }
+    .sales-search-loading[hidden] {display:none !important}
+    .sales-search-loading-card {
+      display:flex;align-items:center;gap:12px;min-width:230px;max-width:min(90vw,380px);
+      padding:18px 22px;border:1px solid #d7c0e8;border-radius:10px;background:#fff;
+      box-shadow:0 12px 36px rgba(30,15,45,.24);color:#4e236e;font-size:15px;
+    }
+    .sales-search-loading-spinner {
+      width:22px;height:22px;flex:0 0 22px;border:3px solid #e6d9f0;border-top-color:#8248ad;
+      border-radius:50%;animation:sales-search-spin .8s linear infinite;
+    }
+    @keyframes sales-search-spin {to {transform:rotate(360deg)}}
+    @media(prefers-reduced-motion:reduce) {.sales-search-loading-spinner {animation:none;border-top-color:#8248ad}}
+  </style>
+<style id="atual-visual-spacing-hotfix-20261204">
+/* Visual-only spacing and alignment hotfix, 2026-12-04 */
+body.panel-authenticated:not(.panel-mobile-stock-mode) #app .shell{margin-block:3px!important;padding-inline:8px!important}
+body.panel-authenticated:not(.panel-mobile-stock-mode) #app .management-screen,body.panel-authenticated:not(.panel-mobile-stock-mode) #app .workflow-page{row-gap:6px!important}
+body.panel-authenticated:not(.panel-mobile-stock-mode) #app .card{padding:8px 10px!important;margin-bottom:6px!important}
+body.panel-authenticated:not(.panel-mobile-stock-mode) #app .management-screen{padding-bottom:8px!important}
+body.panel-authenticated:not(.panel-mobile-stock-mode) #app .table-wrap{max-height:min(66dvh,calc(100dvh - 250px))!important;overflow:auto!important;overscroll-behavior:contain}
+body.panel-authenticated:not(.panel-mobile-stock-mode) #app .table-wrap th,body.panel-authenticated:not(.panel-mobile-stock-mode) #app .table-wrap td{padding:4px 6px!important;vertical-align:middle!important;line-height:1.25!important}
+body.panel-authenticated:not(.panel-mobile-stock-mode) #app .card.empty{min-height:min(40dvh,320px)!important}
+body.panel-authenticated:not(.panel-mobile-stock-mode) #app form{gap:6px 8px!important}
+body.panel-authenticated:not(.panel-mobile-stock-mode) #app input,body.panel-authenticated:not(.panel-mobile-stock-mode) #app select,body.panel-authenticated:not(.panel-mobile-stock-mode) #app textarea{box-sizing:border-box;max-width:100%}
+
+body.panel-authenticated:not(.panel-mobile-stock-mode) #app .card:has(> .product-filters) > .table-wrap table{width:100%;min-width:0;table-layout:auto}
+body.panel-authenticated:not(.panel-mobile-stock-mode) #app .card:has(> .product-filters) > .table-wrap :is(th,td){white-space:normal;overflow-wrap:break-word}
+body.panel-authenticated:not(.panel-mobile-stock-mode) #app .card:has(> .product-filters) > .table-wrap td:nth-child(3){min-width:12ch;overflow-wrap:anywhere}
+body.panel-authenticated:not(.panel-mobile-stock-mode) #app .card:has(> .product-filters) > .table-wrap :is(th,td):last-child{width:1%;white-space:nowrap}
+body.panel-authenticated:not(.panel-mobile-stock-mode) #app .card:has(> .product-filters) > .table-wrap td:is(:first-child,:nth-child(2),:nth-last-child(2)){white-space:nowrap}
+body.panel-authenticated:not(.panel-mobile-stock-mode) #app .card:has(> .product-filters) > .table-wrap .availability{white-space:normal}
+
+/* As colunas das listas seguem os dados, inclusive quando o perfil muda as ações disponíveis. */
+body.panel-authenticated:not(.panel-mobile-stock-mode) #app :is(.management-screen,.shopping-page) .table-wrap:not(.modal .table-wrap) > table.table {
+  width:100%;
+  table-layout:auto;
+}
+body.panel-authenticated:not(.panel-mobile-stock-mode) #app :is(.management-screen,.shopping-page) .table-wrap:not(.modal .table-wrap) > table.table :is(th,td) {
+  overflow-wrap:break-word;
+}
+body.panel-authenticated:not(.panel-mobile-stock-mode) #app .shopping-page .table-wrap :is(input,select,button){padding:3px 5px;min-height:30px}
+body.panel-authenticated:not(.panel-mobile-stock-mode) #app .shopping-page .shopping-filters{gap:5px!important}
+
+@media(min-width:561px) and (max-width:760px){body.panel-authenticated:not(.panel-mobile-stock-mode) #app .workflow-subnav,body.panel-authenticated:not(.panel-mobile-stock-mode) #app .management-section-nav{grid-template-columns:repeat(4,minmax(0,1fr))!important;gap:4px!important;padding:4px!important;margin-bottom:4px!important}}
+@media(max-width:760px){
+body.panel-authenticated:not(.panel-mobile-stock-mode) .sidebar{grid-template-columns:52px minmax(0,1fr)!important;grid-template-rows:auto auto auto auto!important;gap:4px 6px!important;padding:6px!important}
+body.panel-authenticated:not(.panel-mobile-stock-mode) .sidebar .brand{grid-column:1!important;grid-row:1!important;align-self:start!important;width:52px!important;height:52px!important;min-height:52px!important}
+body.panel-authenticated:not(.panel-mobile-stock-mode) .sidebar .tabs{grid-column:2!important;grid-row:1!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:3px!important;padding:3px!important}
+body.panel-authenticated:not(.panel-mobile-stock-mode) .sidebar .tabs button{min-height:38px!important;height:auto!important;padding:3px 4px!important;line-height:1.05!important}
+body.panel-authenticated:not(.panel-mobile-stock-mode) .sidebar .sidebar-logout{grid-column:2!important;grid-row:2!important;align-self:start!important;min-height:34px!important;height:34px!important;padding:3px 6px!important}
+body.panel-authenticated:not(.panel-mobile-stock-mode) .sidebar .sidebar-theme-bar{grid-column:1/-1!important;grid-row:3!important;min-height:28px!important;height:28px!important;padding:3px 6px!important;gap:10px!important}
+body.panel-authenticated:not(.panel-mobile-stock-mode) .sidebar .sidebar-footer{grid-column:1/-1!important;grid-row:4!important;padding:5px 8px 2px!important}
+body.panel-authenticated:not(.panel-mobile-stock-mode) #app .workflow-page:has(.product-filters) .product-filters,body.panel-authenticated:not(.panel-mobile-stock-mode) #app .shopping-page .shopping-filters{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:5px!important}
+body.panel-authenticated:not(.panel-mobile-stock-mode) .modal:not(.a4-preview-modal):not(.a4-config-modal):not(:has(.order-checkout-layout)){max-height:calc(100dvh - 16px)!important;overflow:auto!important;box-sizing:border-box!important}
+}
+@media(max-width:560px){
+body.panel-authenticated:not(.panel-mobile-stock-mode) #app .workflow-subnav,body.panel-authenticated:not(.panel-mobile-stock-mode) #app .management-section-nav{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:4px!important;padding:4px!important;margin-bottom:4px!important}
+body.panel-authenticated:not(.panel-mobile-stock-mode) #app .workflow-page:has(.product-filters) .product-filters,body.panel-authenticated:not(.panel-mobile-stock-mode) #app .shopping-page .shopping-filters{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+body.panel-authenticated:not(.panel-mobile-stock-mode) #app .shopping-page .shopping-sap-toolbar{display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:6px!important;align-items:start!important}
+body.panel-authenticated:not(.panel-mobile-stock-mode) #app .shopping-page .shopping-actionbar{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:5px!important;width:100%!important}
+body.panel-authenticated:not(.panel-mobile-stock-mode) #app .shopping-page .shopping-actionbar button{width:100%!important;min-width:0!important;white-space:normal!important;line-height:1.1!important}
+}
+</style>
+
+<link rel="stylesheet" href="/static/product-filter-ux.css?rev=produtos-cobertura-v2">
+<link rel="stylesheet" href="/static/sales-column-widths.css?rev=20261206-numero-montagem">
+<link rel="stylesheet" href="/static/sales-stock-responsive.css?rev=compacto-20261107-v1">
+<link rel="stylesheet" href="/static/collaborator-dialog-layout.css?rev=d7f85ed7fb59">
+<link rel="stylesheet" href="/static/sidebar-session.css?rev=menu-relevo-sem-faixa-v1">
+<link rel="stylesheet" href="/static/baby-rose-theme.css?rev=20261106-v3">
+<link rel="stylesheet" href="/static/orders-split-view.css?rev=20261107-v3">
+<link rel="stylesheet" href="/static/orders-period-layout.css?rev=20261107-v2">
+<link rel="stylesheet" href="/static/orders-footer-fit.css?rev=20261107-v1">
+<link rel="stylesheet" href="/static/customer-activity.css?rev=20261107-v1">
+<link rel="stylesheet" href="/static/whatsapp-customer-badge.css?rev=20261107-v1">
+<link rel="stylesheet" href="/static/orders-responsive-proportions.css?rev=20261205-layout-operacional-v1">
+<link rel="stylesheet" href="/static/sidebar-operator-center.css?rev=20261107-v1">
+<link rel="stylesheet" href="/static/selected-order-actions.css?rev=20261107-v1">
+<link rel="stylesheet" href="/static/product-editor-layout.css?rev=20261216-integrado1">
+<link rel="stylesheet" href="/static/return-order-paper.css?rev=20261107-v1">
+<link rel="stylesheet" href="/static/battery-code-warning.css?rev=20261107-v1">
+<link rel="stylesheet" href="/static/inventory-summary-fit.css?rev=20261107-v1">
+<link rel="stylesheet" href="/static/listings-visual-alignment.css?rev=20261107-v1">
+<link rel="stylesheet" href="/static/sales-hide-device-column.css?rev=20261107-v3">
+<link rel="stylesheet" href="/static/product-record-refinement.css?rev=20261205-ficha-assuntos-v1">
+<link rel="stylesheet" href="/static/palette-gradients-color.css?rev=20261107-v1">
+<link rel="stylesheet" href="/static/sales-card-boundaries.css?rev=20261107-alinha-cabecalho">
+
+<link rel="stylesheet" href="/static/shopping-compact.css?rev=20261206-largura-compras-v2">
+<link rel="stylesheet" href="/static/bot-panel.css?rev=editor-respostas-v2">
+  <link rel="stylesheet" href="/static/uniform-fields.css?rev=20261206-financeiro-compacto">
+<link id="fichario-estilo" rel="stylesheet" media="screen" href="/static/fichario.css?rev=20261206-banco-creditos-amplo">
+<style>
+    html#atual-pecas-ui body .workspace:has(> #app > .panel-loading) > .topbar {
+      display: none !important;
+    }
+    #app > .panel-loading {
+      box-sizing: border-box;
+      display: grid;
+      place-items: center;
+      min-block-size: max(3rem, calc(100dvh - var(--panel-loading-top) - 8px));
+      background: #28292b;
+      color: #fafafa;
+      font: 600 1rem/1.5 system-ui, sans-serif;
+    }
+  </style>
+<link rel="stylesheet" href="/static/panel-notice.css?rev=1"><script src="/static/panel-notice.js?rev=1"></script><link rel="stylesheet" href="/static/orders-wa4.css?rev=20261216-lista3"></head>
+<body>
+  <script>
+    (() => {
+      const viewport = document.querySelector('meta[name="viewport"]');
+      const sync = () => { viewport.content = document.body.classList.contains('panel-mobile-stock-mode') ? 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no' : 'width=device-width, initial-scale=1'; };
+      new MutationObserver(sync).observe(document.body, {attributes:true, attributeFilter:['class']});
+      sync();
+    })();
+  </script>
+  <main id="panel-auth-gate" class="panel-auth-gate" aria-live="polite"><section class="auth-card"><h1>Verificando acesso…</h1><p>Carregando o login seguro.</p></section></main>
+  <div class="app-layout">
+    <aside class="sidebar">
+      <button class="brand brand-home" type="button" onclick="goHome()" aria-label="Atual Peças — ir para Atendimento"><img src="/static/assets/logo-atual-pecas-completo-branco.svg?rev=reconciled-20261103-3726583193" alt="Atual Peças — Acessórios para celular"></button>
+      <p class="nav-caption">PAINEL</p>
+      <nav class="tabs" id="tabs" aria-label="Navegação principal">
+        <button class="active" data-view="overview"><span class="nav-icon">▤</span><span>Pedidos</span></button>
+        <button data-view="returns"><span class="nav-icon">↩</span><span>Devoluções / Trocas</span></button>
+        <button data-view="inventory" data-mobile-stock-only hidden><span class="nav-icon">☷</span><span>Mobile</span></button>
+        <button data-view="management" hidden><span class="nav-icon">⚙</span><span>Gestão</span></button>
+        <button type="button" data-view="bot-chat" hidden><span class="nav-icon" aria-hidden="true">☏</span><span>BOT</span></button>
+        
+      </nav>
+      <button id="panel-logout" class="sidebar-logout" type="button" onclick="panelAuth.logout()" aria-label="Sair da conta" hidden><span class="nav-icon" aria-hidden="true">⇥</span><span class="sidebar-logout-label">Sair</span></button>
+      <div id="ap-theme-picker" class="sidebar-theme-bar" role="group" aria-label="Cor da interface">
+        <button type="button" class="ap-theme-choice" data-theme="lime" aria-label="Tema verde" aria-pressed="false" title="Verde"></button>
+        <button type="button" class="ap-theme-choice" data-theme="rose" aria-label="Tema rosa" aria-pressed="true" title="Rosa"></button>
+        <button type="button" class="ap-theme-choice" data-theme="violet" aria-label="Tema roxo" aria-pressed="false" title="Roxo"></button>
+        <button type="button" class="ap-theme-choice" data-theme="neutral" aria-label="Tema cinza" aria-pressed="false" title="Cinza"></button>
+        <button type="button" class="ap-theme-choice" data-theme="basic" aria-label="Tema básico" aria-pressed="false" title="Básico"></button>
+      </div>
+      <div class="sidebar-footer">ATUAL PEÇAS<br><span>Painel operacional</span></div>
+    </aside>
+    <div class="workspace">
+      <header class="topbar">
+        <div><h1>Pedidos</h1><p>Área operacional</p></div>
+      </header>
+      <main id="app"></main>
+    </div>
+  </div>
+  <div id="toast" class="toast" hidden><span role="status" aria-live="polite"></span><button type="button">Fechar</button></div>
+  <script>window.deferPanelRender=true;</script>
+  <script src="/static/app.js?rev=20261216-integrado1"></script>
+  <script src="/static/bot-console.js?rev=chat-mensagem-fixa-v1"></script>
+  <script src="/static/mobile-stock.js?rev=20261208-ficha-clonar-v1"></script>
+  <script src="/static/customer-autocomplete.js?rev=reconciled-20261103-061e93b144"></script>
+  <script src="/static/product-records.js?rev=20261216-integrado1"></script>
+  <script src="/static/orders-panel.js?rev=ficha-cliente-coleta-20270101"></script>
+  <script src="/static/returns-panel.js?rev=20261206-escolha-credito"></script>
+  <script src="/static/store-panel.js?rev=merge-rollback-wa4-20270101"></script>
+  <script src="/static/inventory-panel.js?rev=20261206-paginas"></script>
+  <script src="/static/sales-workbench.js?rev=20261216-integrado1"></script>
+  <script src="/static/sales-catalog-layout.js?rev=20261206-alinha-controles"></script>
+  <script src="/static/catalog-sales-facets-ui.js?rev=facet-visibility-20261108-v1"></script>
+  <script src="/static/workflow-panels.js?rev=menu-chat-bot-v1"></script>
+  <script src="/static/access-admin.js?rev=20261216-win"></script>
+  <script src="/static/management-panel.js?rev=fiori-automatico-20270101-v7"></script>
+  <script src="/static/customer-credits.js?rev=20261207-cupom-v2"></script>
+  
+  <script src="/static/auth.js?rev=menu-chat-bot-v1"></script>
+  <script src="/static/document-preview.js?rev=20261206-paginas"></script>
+  <script src="/static/piece-classification.js?rev=20261216-integrado1"></script>
+  <script src="/static/panel-auto-refresh.js?rev=reconciled-20261103-a1ed52d30a"></script>
+  <script src="/static/stock-updates.js?rev=20261206-paginas"></script>
+  
+  <script src="/static/replenishment-panel.js?rev=20261206-fechar-dialogo"></script>
+  <script src="/static/product-filter-ux.js?rev=20261206-alinha-controles"></script>
+  
+  <script src="/static/cost-visibility.js?rev=custo-protegido-20261205-explicit-search-v1"></script>
+  
+  
+  <script src="/static/sales-column-widths.js?rev=20261206-balcao-legivel"></script>
+<script src="/static/screen-inspection-reminder.js?rev=20261205-explicit-search-v1"></script>
+<script src="/static/receipt-two-copies.js?rev=20261207-cupom-v2"></script>
+<script src="/static/supplier-screen-refunds.js?rev=20261205-explicit-search-v1"></script>
+
+
+<script src="/static/sidebar-session.js?rev=20261205-menu-auto-v1"></script>
+
+<script src="/static/about-storage.js?rev=20261205-configuracoes-abas-v1"></script>
+  
+  <script src="/static/orders-split-view.js?rev=20261216-lista3"></script>
+  
+  
+  <script src="/static/orders-period-layout.js?rev=20261107-v1"></script>
+  
+  <script src="/static/customer-activity.js?rev=20261206-paginas"></script>
+
+<script src="/static/whatsapp-customer-badge.js?rev=20261107-v1"></script>
+<script src="/static/sales-catalog-live.js?rev=20261107-v1"></script>
+<script src="/static/catalog-settings-atomic.js?rev=20261205-qa-config-v8"></script>
+<script src="/static/catalog-visibility-settings-ui.js?rev=20261205-compacto-opcoes-v1"></script>
+<script src="/static/shopping-category-groups.js?rev=confirmar-produto-busca-modelo-v1"></script>
+<script src="/static/venda-modelos-compativeis.js?rev=20261107-v2"></script>
+  <script src="/static/compatible-screen-families.js?rev=20261107-v1"></script>
+  <script src="/static/compatible-screen-name.js?rev=20261107-v1"></script>
+  <script src="/static/compatible-screen-views.js?rev=20261107-v1"></script>
+
+
+
+<script src="/static/selected-order-actions.js?rev=20261206-balcao-legivel"></script>
+
+<script src="/static/product-editor-layout.js?rev=20261216-integrado1"></script>
+
+
+<script src="/static/battery-code-warning.js?rev=20261107-v1"></script>
+
+<script src="/static/inventory-summary-fit.js?rev=20261107-v1"></script>
+
+<script defer src="/static/sales-hide-device-column.js?rev=quick-sale-columns-20261204-v1"></script>
+
+
+
+<script src="/static/bot-panel.js?rev=fiori-automatico-20270101"></script>
+  <script src="/static/compact-numbers.js?rev=20261205-v1"></script>
+<link rel="stylesheet" href="/static/lookup-controls.css?rev=20261206-colunas">
+<link rel="stylesheet" href="/static/fiori-launchpad-automatico.css?rev=fiori-automatico-20270101-v15">
+<link rel="stylesheet" href="/static/settings-organize.css?rev=settings-organize-20270101-v2">
+<script src="/static/lookup-controls.js?rev=20261206-colunas-v2"></script>
+  <script src="/static/print-agent.js?rev=logs-impressao-20270101"></script>
+</body>
+</html>
