@@ -64,3 +64,9 @@
 
 - Alterado o rótulo do segundo balão dos canais WhatsApp 1, 2 e 3 de **“Respostas do bot”** para **“Mensagens”**; valores e subtítulo “X no mês corrente” mantidos.
 - Verificado no navegador nos 4 cartões; patch `canais_whatsapp_rotulo_mensagens_20270101.patch`; backup `/home/backups/atualpecas/canais-rotulo-mensagens-20270101/`.
+
+## Revisão 8 — selo “Conectado” removido (01/01/2027)
+
+- O texto/selo “Conectado” foi removido dos cartões dos 4 canais. Quando um canal estiver desconectado, o aviso de status (amarelo) continua aparecendo automaticamente para alertar o operador.
+- Verificado no navegador: nenhum dos 4 cartões exibe “Conectado”; layout mantido.
+- Patch: `canais_whatsapp_remover_conectado_20270101.patch`; backup `/home/backups/atualpecas/canais-remover-conectado-20270101/`.
