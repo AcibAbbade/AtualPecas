@@ -200,3 +200,19 @@
   - Mensagens de serviço voltaram a ser cobradas em 01/10/2026 (eram gratuitas desde 11/2024).
 - Conclusão: o cálculo exibido no painel (R$ 0,035 por mensagem de serviço excedente, 1.000 grátis/mês por número) está correto para a API Oficial da Meta no Brasil. A fatura real pode ser ligeiramente menor (mensagens não entregues não são cobradas; janela gratuita de anúncios CTWA) ou maior apenas com impostos/BSP, marketing (R$ 0,3217) ou Meta Business Agent.
 - Fontes: `https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing?locale=pt_BR` e `https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing/non-template-messages`.
+
+## Revisão 24 — eliminar barra de rolagem nos 4 canais (02/01/2027)
+
+- Reduzido espaçamento interno dos 4 iPhones para caberem na tela sem rolagem:
+  - **iframe**: altura de `calc(100dvh - 178px)` → `calc(100dvh - 200px)`, `min-height 348px` → `320px`, `max-height 800px` → `750px`.
+  - **embedded .wrap**: `gap 2.25cqw` → `1.5cqw`, `padding .7cqw 1.5cqw .9cqw` → `.5cqw 1cqw .7cqw`.
+  - **phone**: `padding .42cqw` → `.35cqw`.
+  - **display**: `padding 1.2cqw 1.5cqw 1.35cqw` → `1cqw 1.2cqw 1.1cqw`, `gap .55cqw` → `.45cqw`.
+  - **notch**: `margin .15cqw auto .55cqw` → `.1cqw auto .4cqw`.
+  - **avatar**: `margin 1cqw auto 1.2cqw` → `.8cqw auto 1cqw`.
+  - **bubble**: `padding .85cqw 1.05cqw` → `.75cqw .95cqw`.
+  - **total**: `padding-top .5cqw` → `.4cqw`, `gap .4cqw` → `.3cqw`.
+  - **acoes/receiver-actions**: `gap .45/.4cqw` → `.35cqw`.
+  - **atualizado**: margin/gap reduzidos.
+- Verificado: health `200 {"status":"ok","sessions":4}`; layout sem scroll esperado.
+- Patch: `coletor-windows-20261231/canais_whatsapp_sem_scroll_20270102.patch`; backup `/home/backups/atualpecas/canais-no-scroll-20270102/`.
