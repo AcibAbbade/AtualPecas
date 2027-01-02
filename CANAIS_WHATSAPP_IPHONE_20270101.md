@@ -158,3 +158,11 @@
 - **Comandos ajustados:** botões “Desligar” (vermelho), “Conectar” (neutro) e “Conectar QR” (sem quebra de texto), “Configurações” em largura total; seletor de período em pílula; linha “TOTAL DE MENSAGENS · período” sem quebra.
 - Verificado no navegador: troca 30 → 7 dias recalcula totais/custos; sem cortes/rolagem (`scrollHeight == clientHeight`); health `200 {"status":"ok","sessions":4}`.
 - Patch: `coletor-windows-20261231/canais_whatsapp_periodo_custos_api_20270101.patch`; backup `/home/backups/atualpecas/canais-periodo-custos-20270101/`.
+
+## Revisão 19 — botões “Canais” e “Fallback” e todos os comandos na mesma linha (01/01/2027)
+
+- Botões renomeados: **“Canais e recebedor de pedidos” → “Canais”** e **“Auditoria de fallbacks” → “Fallback”**, ambos com o mesmo tamanho (86×30px, largura fixa de 5,4rem, altura 30px).
+- O seletor **Período** foi movido do iframe para o cabeçalho da página, ao lado de “Função do atendimento” e dos botões; agora todos os comandos ficam na **mesma linha** (Função do atendimento · Período · Canais · Fallback), com selects de 30px de altura.
+- O seletor do cabeçalho controla o cálculo no iframe via `setChannelPeriod`; testado 30 → 7 dias: total 9.419 e custo R$ 76,93 no WhatsApp 1.
+- Barra de período duplicada dentro do iframe removida; layout sem rolagem.
+- Patch: `coletor-windows-20261231/canais_whatsapp_comandos_mesma_linha_20270101.patch`; backup `/home/backups/atualpecas/canais-comandos-mesma-linha-20270101/`.

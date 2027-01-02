@@ -171,18 +171,26 @@
         const options = pages.map(([key, label]) => `<option value="${key}" ${service === key ? 'selected' : ''}>${label}</option>`).join('');
         const picker = `<div class="fiori-service-picker"><label class="fiori-field-label">Função do atendimento<select class="fiori-select" data-automatic-service onchange="openAutomaticService(this.value)">${options}</select></label></div>`;
         let body;
-        if (service === 'channels') body = '<div class="shell"><section class="card management-channel-card"><iframe title="Gerenciadores WhatsApp" src="/painel-operacional/whatsapp-canais?theme=' + (document.body?.dataset.apTheme || 'rose') + '"></iframe></section></div>';
+        if (service === 'channels') body = '<div class="shell"><section class="card management-channel-card"><iframe title="Gerenciadores WhatsApp" onload="syncChannelPeriod()" src="/painel-operacional/whatsapp-canais?theme=' + (document.body?.dataset.apTheme || 'rose') + '"></iframe></section></div>';
         else if (service === 'categories') body = await window.renderBotCategories();
         else if (service === 'console') body = window.renderBotConsole();
         else body = await views[service]();
         if (service === 'channels') {
+          const periodPicker = '<label class="fiori-period-picker" for="fiori-periodo-dias">Período'
+            + '<select id="fiori-periodo-dias" aria-label="Período de cálculo" onchange="setChannelPeriod(this.value)">'
+            + '<option value="7">7 dias</option>'
+            + '<option value="30" selected>30 dias</option>'
+            + '<option value="90">90 dias</option>'
+            + '<option value="180">6 meses</option>'
+            + '<option value="365">1 ano</option>'
+            + '</select></label>';
           const channelTabs = '<div class="fiori-channel-tabs" role="tablist" aria-label="Função do atendimento dos canais">'
-            + '<button type="button" data-channel-tab="channels" aria-pressed="true" class="active" onclick="switchChannelPanel(\'channels\',this)">Canais e recebedor de pedidos</button>'
-            + '<button type="button" data-channel-tab="fallbacks" aria-pressed="false" onclick="switchChannelPanel(\'fallbacks\',this)">Auditoria de fallbacks</button>'
+            + '<button type="button" data-channel-tab="channels" aria-pressed="true" class="active" onclick="switchChannelPanel(\'channels\',this)">Canais</button>'
+            + '<button type="button" data-channel-tab="fallbacks" aria-pressed="false" onclick="switchChannelPanel(\'fallbacks\',this)">Fallback</button>'
             + '</div>';
           page = '<div class="fiori-shellbar"><span class="fiori-logo">ATUAL PEÇAS</span><span class="fiori-title">Atendimento Automático</span></div>'
             + '<div class="fiori-content fiori-content-channels">'
-            + '<div class="fiori-channels-head">' + picker + channelTabs + '</div>'
+            + '<div class="fiori-channels-head">' + picker + periodPicker + channelTabs + '</div>'
             + body
             + '</div>';
         } else {
@@ -212,6 +220,18 @@
     if (!automaticPages().some(([id]) => id === key)) return;
     service = key;
     return window.openSettingsTab('automatic');
+  };
+  window.setChannelPeriod = value => {
+    const days = Number(value);
+    if (![7, 30, 90, 180, 365].includes(days)) return;
+    const iframe = document.querySelector('.management-channel-card iframe');
+    if (iframe && iframe.contentWindow && typeof iframe.contentWindow.mudarPeriodo === 'function') {
+      iframe.contentWindow.mudarPeriodo(days);
+    }
+  };
+  window.syncChannelPeriod = () => {
+    const select = document.getElementById('fiori-periodo-dias');
+    if (select) window.setChannelPeriod(select.value);
   };
   window.switchChannelPanel = (key, button) => {
     if (!['channels', 'fallbacks'].includes(key)) return;
