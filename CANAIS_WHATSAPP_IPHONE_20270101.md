@@ -40,3 +40,10 @@
 - Acabamento metálico com gradiente (escuro → prata → branco → sombra), borda escura fina, brilho interno e sombra projetada, com alturas e posições distintas como no aparelho real.
 - Pseudos antigos desativados no modo embutido; 5 botões por aparelho (verificado: 5 em cada um dos 4 iPhones).
 - Patch: `coletor-windows-20261231/canais_whatsapp_iphone_botoes_laterais_20270101.patch`; backup `/home/backups/atualpecas/canais-iphone-v4-20270101/`.
+
+## Revisão 5 — status real de conexão (01/01/2027)
+
+- A tela Canais WhatsApp passou a consultar o status real das sessões `atual`, `atual-02` e `atual-03` no WAHA/GOWS (`/api/sessions?all=true`), usando `WORKING` = Conectado; o `atual-04` já usava `receiver_connection`. Em caso de falha da consulta, mantém o critério anterior como fallback.
+- Verificação direta no WAHA: todas as 4 sessões `WORKING` — WhatsApp 1 (5512978124606), WhatsApp 2 (5512991066800), WhatsApp 3 (5512981887311) e WhatsApp 4 (5512991350730).
+- Tela confirmada no navegador: os 4 cartões exibem “Conectado” (verde).
+- Patch: `coletor-windows-20261231/canais_whatsapp_status_real_20270101.patch`; backup `/home/backups/atualpecas/canais-status-real-20270101/`.

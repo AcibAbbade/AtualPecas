@@ -1,0 +1,82 @@
+--- a/whatsapp_canais_ui.py
++++ b/whatsapp_canais_ui.py
+@@ -44,6 +44,38 @@
+         conn.close()
+ 
+ 
++def _session_statuses():
++    """Consulta o status real das sessoes no WAHA/GOWS (somente leitura)."""
++    try:
++        with open("/run/secrets/waha-photo-access.json", encoding="utf-8") as f:
++            cfg = json.load(f)
++    except Exception:
++        return {}
++    result = {}
++    hosts = [("waha", cfg.get("waha"), cfg.get("key")),
++             ("gows", cfg.get("gows_url"), cfg.get("gows_key") or cfg.get("key"))]
++    for _host, base, key in hosts:
++        if not base:
++            continue
++        try:
++            req = UrlRequest(base.rstrip("/") + "/api/sessions?all=true",
++                             headers={"X-Api-Key": key, "Accept": "application/json"})
++            with urlopen(req, timeout=3) as resp:
++                data = json.load(resp)
++            for session in data or []:
++                name = session.get("name")
++                if name in ("atual", "atual-02", "atual-03"):
++                    me = session.get("me") or {}
++                    result[name] = {
++                        "status": session.get("status"),
++                        "connected": session.get("status") == "WORKING",
++                        "me": me.get("id") or me.get("jid"),
++                    }
++        except Exception:
++            continue
++    return result
++
++
+ @router.get("/api/whatsapp-canais/metrics")
+ def metricas():
+     from .print_agent import receiver_connection, receiver_number
+@@ -71,6 +103,9 @@
+             receiver = receiver_number(cur)
+ 
+     receiver_connected, receiver_status = receiver_connection(receiver)
++    session_status = _session_statuses()
++    status_labels = {"WORKING": "Conectado", "SCAN_QR_CODE": "Aguardando QR",
++                     "STARTING": "Iniciando", "FAILED": "Falha na sessão", "STOPPED": "Desconectado"}
+     # Contagem associada ao numero (phone_e164), nao a posicao do cartao.
+     por_numero = {}
+     for r in linhas:
+@@ -87,7 +122,8 @@
+         respostas = sum(1 for r in linhas_numero if r["message_kind"] == "BOT_RESPONSE")
+         fallbacks = sum(1 for r in linhas_numero if r["message_kind"] == "FALLBACK_HUMAN")
+         ultima = max((r["occurred_at"] for r in linhas_canal), default=None)
+-        conectado = bool(ultima and (datetime.now(tz) - ultima.astimezone(tz)) < timedelta(hours=6))
++        heuristico = bool(ultima and (datetime.now(tz) - ultima.astimezone(tz)) < timedelta(hours=6))
++        info = session_status.get(sessao)
+         amostras = []
+         for r in sorted(linhas_canal, key=lambda x: x["occurred_at"], reverse=True)[:5]:
+             amostras.append({
+@@ -96,10 +132,18 @@
+                 "texto": (r["message_text"] or "")[:160],
+                 "quando": r["occurred_at"].astimezone(tz).strftime("%d/%m %H:%M"),
+             })
++        if slot == 4:
++            conectado, status = receiver_connected, receiver_status
++        elif info:
++            conectado = bool(info.get("connected"))
++            status = status_labels.get(info.get("status"), info.get("status") or "Desconectado")
++        else:
++            conectado = heuristico
++            status = "Conectado" if conectado else "Aguardando conexão"
+         canais.append({
+             "slot": slot, "session": sessao, "nome": nome,
+-            "conectado": receiver_connected if slot == 4 else conectado,
+-            "status": receiver_status if slot == 4 else ("Conectado" if conectado else "Aguardando conexão"),
++            "conectado": conectado,
++            "status": status,
+             "recebidas": print_queue["received"] if slot == 4 else recebidas,
+             "respostas": respostas,
+             "fallbacks": fallbacks, "total": print_queue["received"] if slot == 4 else recebidas + respostas + fallbacks,
