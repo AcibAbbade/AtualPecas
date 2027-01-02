@@ -4,8 +4,8 @@
 
 ## 1. Comportamento ajustado
 
-- **Pedido feito no balcão e já impresso:** ao abrir o pedido em **Pedidos** e clicar em **Entregar pedido** (formulário “Entrega no balcão”), o sistema registra pagamento + saída e atualiza o estoque imediatamente, fecha o atendimento e **não abre comprovante final nem tela/pedido de nova impressão**.
-- O botão do formulário passou de “Pedido entregue” para **“Entregar pedido”**, com texto “Confira o pagamento e entregue ao cliente”.
+- **Pedido feito no balcão e já impresso:** ao abrir o pedido em **Pedidos** e clicar em **Entregar Pedido** (formulário “Entrega no balcão”), o sistema registra pagamento + saída e atualiza o estoque imediatamente, fecha o atendimento e **não abre comprovante final nem tela/pedido de nova impressão**.
+- O botão do formulário passou de “Pedido entregue” para **“Entregar Pedido”**, com texto “Confira o pagamento e entregue ao cliente”. Na revisão 1.5.4 o rótulo foi padronizado com iniciais maiúsculas (**Entregar Pedido**) também no botão de expedição, no título do modal e no texto de orientação.
 - A opção **Outra retirada** (quando usada em pedido de balcão) também deixou de exibir a prévia 80 mm e o botão **Imprimir**; permanece apenas o formulário de entrega/pagamento. A mensagem incorreta “Esta tela ainda não registra entrega nem baixa estoque” foi corrigida; a confirmação registra a saída do estoque.
 - A função de comprovante final (`showCompletedOrderReceipt`) não é mais aberta para pedidos de balcão (`source='balcao'` ou `sale_origin='presencial'`). Pedidos de outras origens mantêm o comportamento anterior.
 - Nenhuma fila de impressão (`print_agent_queue`) é criada ao entregar um pedido de balcão que já teve seu comprovante impresso.
@@ -30,7 +30,7 @@
 - **Venda direta de balcão (`/api/orders/counter-sale`) com produto sem contagem:** 2 unidades baixaram `0 → -2` e contagem marcada; entrega/status `entregue`; comprovante apenas na fila única de impressão.
 - **Produto sem contagem em pedido não-balcao:** continua sem saída de estoque.
 - **Regressão:** os 55 testes transacionais da entrega anterior (devoluções, trocas, película, lista de compras, vendas negativas, fornecedor) continuaram passando.
-- **Navegador autenticado:** `orders-panel.js?rev=20270102-entrega-balcao-sem-reimpressao` carregado; pedido 83936 mostra botão **Entregar pedido**; modal de “Outra retirada” não possui prévia 80 mm nem botão **Imprimir**.
+- **Navegador autenticado:** `orders-panel.js?rev=20270102-entrega-balcao-sem-reimpressao` carregado; pedido 83936 mostra botão **Entregar Pedido**; modal de “Outra retirada” não possui prévia 80 mm nem botão **Imprimir**.
 - **Estado final de produção:** pedido 83936 permaneceu `confirmado`, sem checkout e com estoque `0`/não contado (teste revertido); nenhum dado de teste permaneceu.
 
 ## 4. Backup, rollback e arquivos

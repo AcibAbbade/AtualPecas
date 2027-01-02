@@ -3,6 +3,12 @@
 Formato inspirado em Keep a Changelog e Versionamento Semântico (SemVer).
 Escopo deste changelog: painel operacional (`atual-pecas-basic`), atendimento automático (Canais WhatsApp/WA4) e coletor de impressão.
 
+## [1.5.4] - 2027-01-02
+
+### Changed
+- **Rótulo do pedido de balcão:** padronizado o texto **“Entregar Pedido”** (iniciais maiúsculas) nos botões de entrega do pedido de balcão e de expedição, no título do modal de entrega e no texto de orientação; cache-busting `orders-panel.js?rev=20270102-entregar-pedido`.
+- Patch `coletor-windows-20261231/orders_panel_rotulo_entregar_pedido_20270102.patch`, backup `/home/backups/atualpecas/rotulo-entregar-pedido-20270102/` e snapshot de reconstrução atualizado.
+
 ## [1.5.3] - 2027-01-02
 
 ### Fixed
