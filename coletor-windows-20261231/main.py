@@ -570,7 +570,8 @@ CATEGORY_SEARCH_SYNONYMS = {
     "tampas_traseiras": ("tampas traseiras",),
     "falante": ("falante", "falantes", "alto falante"),
     "falante_auricular": ("falante auricular", "auricular"),
-    "falante_musica": ("falante de música", "falante de musica", "caixa som", "caixa de som", "speaker"),
+    "falante_musica": ("falante de música", "falante de musica", "alto falante", "auto falante"),
+    "caixa_som": ("caixa som", "caixa de som", "caixa de som bluetooth", "fone", "fones", "fone de ouvido", "fone bluetooth", "headset", "speaker"),
     "microfone": ("microfone", "microfones", "audio"),
     "flex": ("flex", "flex principal", "flex de video", "flex de vídeo/tela", "flex power e volume", "flex principal / main"),
     "memoria": ("memoria", "armazenamento", "memoria interna"),
@@ -579,7 +580,7 @@ CATEGORY_SEARCH_SYNONYMS = {
     "suporte": ("suporte", "suportes", "suportes e acessórios veiculares", "suportes e acessorios veiculares"),
     "acessorio": ("acessorio", "acessorios", "acessório", "acessórios"),
     "gadget": ("gadget", "gadgets", "gadgets e conveniência", "gadgets e conveniencia"),
-    "energia": ("energia portátil", "energia portatil", "power bank", "powerbank"),
+    "energia": ("energia portátil", "energia portatil", "portatil", "portátil", "carregador portatil", "carregador portátil", "power bank", "powerbank", "bateria portatil", "bateria portátil"),
     "eletronico": ("eletrônico", "eletrônicos", "eletronico", "eletronicos", "eletrônicos diversos", "eletronicos diversos"),
     "audio_som": ("áudio e som", "audio e som"),
     "medicao": ("medição e diagnóstico", "medicao e diagnostico"),
@@ -614,7 +615,7 @@ CATEGORY_SEARCH_CANONICAL_NAMES = {
     "conector_carga": ("conector de carga avulso",),
     "flex_conector_bateria": ("flex e conector de bateria",),
     "flex_conector_tela": ("flex e conector de tela",),
-    "dock": ("dock de carga",),
+    "dock": ("subplaca de carga",),
     "antena": ("antenas",),
     "antena_interna": ("antenas internas",),
     "cabo": ("cabos e adaptadores", "cabos e conectividade"),
@@ -625,7 +626,8 @@ CATEGORY_SEARCH_CANONICAL_NAMES = {
     "tampas_traseiras": ("tampas traseiras",),
     "falante": ("áudio e microfones",),
     "falante_auricular": ("falante auricular",),
-    "falante_musica": ("falante de música",),
+    "falante_musica": ("falante de música", "alto falante"),
+    "caixa_som": ("caixa som",),
     "microfone": ("áudio e microfones",),
     "flex": ("flex",),
     "acessorio": ("acessórios",),
@@ -819,9 +821,74 @@ def _management_model_rank(model, variants, search):
                  [boundary.format(v) for v in variants]]
 
 
+NON_DEVICE_SEARCH_CATEGORY_KEYS = frozenset({
+    "capa", "pelicula", "cabo", "carregador", "suporte", "energia", "acessorio",
+    "caixa_som", "gadget", "eletronico", "audio_som", "casa", "limpeza", "insumo",
+    "ferramenta", "medicao", "maquinas", "periferico", "tv",
+})
+
+
+def _fold_search_text(value) -> str:
+    import unicodedata as _ud
+    text = _ud.normalize("NFD", str(value or "").lower())
+    text = "".join(c for c in text if _ud.category(c) != "Mn")
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", text).split())
+
+
+def _search_word_patterns(search: str) -> list[str]:
+    ignorar = {"de", "do", "da", "das", "dos", "para", "com", "sem", "e", "a", "o",
+               "os", "as", "um", "uma", "uns", "umas", "the", "por", "pra", "pro"}
+    words = [w for w in _fold_search_text(search).split() if w and w not in ignorar]
+    return [f"%{w}%" for w in dict.fromkeys(words)]
+
+
+def _product_text_search_clause(search: str) -> tuple[str, list[str]]:
+    patterns = _search_word_patterns(search)
+    if not patterns:
+        return "", []
+    regexes = [r"(^|[^a-z0-9])" + re.escape(p[1:-1]) + r"([^a-z0-9]|$)" for p in patterns]
+    clause = """p.id IN (
+        SELECT p.id FROM products p
+        WHERE NOT EXISTS (
+            SELECT 1 FROM unnest(%s::text[]) required_word
+            WHERE translate(lower(concat_ws(' ', p.name, p.description, p.product_code,
+                  p.sku, p.manufacturer_code, p.commercial_name,
+                  COALESCE(p.metadata->'search_tags','[]'::jsonb)::text,
+                  COALESCE((SELECT string_agg(a.alias,' ') FROM bot_product_aliases a
+                            WHERE a.product_id=p.id AND a.active),'')
+              )),'áàâãéêíóôõúç','aaaaeeiooouc') !~ required_word
+        )
+    )"""
+    return clause, [regexes]
+
+
+def _product_alias_search_clause(search: str) -> tuple[str, list[str]]:
+    patterns = _search_word_patterns(search)
+    if not patterns:
+        return "", []
+    clause = """p.id IN (
+        SELECT p.id FROM products p
+        WHERE EXISTS (
+            SELECT 1 FROM bot_product_aliases a
+            WHERE a.product_id=p.id AND a.active
+              AND NOT EXISTS (
+                  SELECT 1 FROM unnest(%s::text[]) required_word
+                  WHERE translate(lower(a.alias),'áàâãéêíóôõúç','aaaaeeiooouc') NOT LIKE required_word
+              )
+        )
+    )"""
+    return clause, [patterns]
+
+
 def _product_search_clause(search: str) -> tuple[str, list[str]]:
-    clause, params = _product_identity_search_clause(search)
     category = _category_search_key(search)
+    if category in NON_DEVICE_SEARCH_CATEGORY_KEYS:
+        return _product_text_search_clause(search)
+    clause, params = _product_identity_search_clause(search)
+    alias_clause, alias_params = _product_alias_search_clause(search)
+    if alias_clause:
+        clause = f"(({clause}) OR ({alias_clause}))"
+        params = params + alias_params
     normalized_category = "translate(lower(search_category.name),'áàâãéêíóôõúç','aaaaeeiooouc')"
     if category in {"camera", "camera_frontal", "camera_traseira"}:
         condition = f"{normalized_category} !~ '(lente|vidro|pelicula)'"
@@ -13196,6 +13263,7 @@ app.include_router(
     create_panel_bot_catalog_router(
         db,
         search_clause_builder=_product_search_clause,
+        text_search_clause_builder=_product_text_search_clause,
     )
 )
 

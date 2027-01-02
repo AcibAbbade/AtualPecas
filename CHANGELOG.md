@@ -3,6 +3,26 @@
 Formato inspirado em Keep a Changelog e Versionamento Semântico (SemVer).
 Escopo deste changelog: painel operacional (`atual-pecas-basic`), atendimento automático (Canais WhatsApp/WA4) e coletor de impressão.
 
+## [1.3.0] - 2027-01-02
+
+### Added
+- **Catálogo do bot — acessórios e apelidos de produtos:** o bot passou a reconhecer acessórios, plaquinhas/subplacas de carga, carcaça/aro/chassis, câmeras frontal/traseira, lentes, tampas, conectores avulsos, capas, películas, suportes veiculares, caixa de som/fones e carregadores portáteis pelo fluxo real de prévia/WAHA.
+- **Apelidos de produtos no bot:** apelidos ativos de `bot_product_aliases` cadastrados no painel agora entram no índice de categorias (`product_aliases` e `custom_aliases`), na busca de produtos do painel e no filtro de tokens do bot; funcionam por apelido completo, com ou sem termo de categoria/modelo, e em categorias legadas (tela/bateria) quando o apelido identifica o SKU.
+- Endpoint leve protegido `GET /api/bot/panel-catalog/alias-match` (cliente `CatalogApiClient.match_product_alias` / `atual_catalogo_painel.tem_alias_produto_painel`) para o guard de escopo reconhecer apelidos cadastrados sem carregar todo o catálogo.
+- Documentação `BOT_CATALOGO_APELIDOS_20270102.md`: arquitetura ponta a ponta (guarda de escopo, índice do painel, busca SQL/tokens, apelidos, cache por mensagem, precedência de aliases, checklist para futuras alterações, testes e rollback).
+- Migração de dados idempotente `coletor-windows-20261231/bot_catalogo_apelidos_20270102.sql` e patch `bot_catalogo_apelidos_20270102.patch`; cópias de produção versionadas de `panel_bot_catalog_api.py`, `catalog_service_auth.py`, `panel_db_catalog.py`, `atual_catalogo_painel.py` e `atual_consulta_catalogo_final.py`.
+
+### Changed
+- Dados do catálogo ajustados em produção: 9 categorias de Acessórios/descendentes habilitadas no bot e visíveis em Pedidos; `Dock de carga` desativado (`active=false`, `bot_enabled=false`); sinônimos (`normalization_tags`) revisados em Acessórios, Cabos e adaptadores, Capas e proteção, Carregadores e fontes, Energia portátil, Películas, Suportes e acessórios veiculares, caixa som, Chassis e estrutura, Frames e aros, Câmeras, Câmera frontal, Câmera traseira, Lentes e vidros de câmera e Tampas traseiras; 956 produtos ativos de Acessórios/descendentes receberam `availability_label='Disponível'` (13 inativos permanecem sem rótulo).
+- `atual_consulta_catalogo_final.py`: `_resolver_categoria_painel_prioritaria` resolve as famílias não legadas pelo painel antes do fluxo legado; `tela`/`bateria` continuam no fluxo legado, exceto quando há apelido de operador ativo (aí o painel identifica o SKU específico).
+- `main.py`/`panel_bot_catalog_api.py`: busca textual por tokens e por apelidos de produto, fallback textual para categorias sem vínculo de device model e projeção de `bot_product_aliases` nos itens de produto.
+- `waha.py`: lista de termos conhecidos ampliada (acessórios, suporte veicular, caixa de som/fone, carregador portátil, carcaça/chassi/frame/aro, lentes, tampas, dock etc.) e guarda de escopo consulta apelidos ativos do painel.
+
+### Fixed
+- Corrigida a codificação dupla (mojibake) de `atual_catalogo_painel.py`: respostas agora exibem `disponível`, `várias`, `característica`, `opções` etc. corretamente.
+- `Subplaca de carga` deixou de ser encoberta por `Dock de carga` vazio; consultas por plaquinha/placa/dock de carga voltam a responder `SUB PLACA SAMSUNG A15` etc.
+- Testes de prévia validados para plaquinhas, carcaça/aro, câmeras, lentes, tampas, conectores, capas, películas, suportes, caixa de som, fone bluetooth, carregador portátil, tela A51 e bateria A51; apelidos temporários de teste removidos (`bot_product_aliases` permanece com 0 registros). Backup em `/home/backups/atualpecas/bot-produtos-apelidos-20270102/`.
+
 ## [1.2.5] - 2027-01-02
 
 ### Fixed

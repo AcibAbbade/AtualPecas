@@ -1,0 +1,1012 @@
+--- a/main.py
++++ b/main.py
+@@ -570,7 +570,8 @@
+     "tampas_traseiras": ("tampas traseiras",),
+     "falante": ("falante", "falantes", "alto falante"),
+     "falante_auricular": ("falante auricular", "auricular"),
+-    "falante_musica": ("falante de música", "falante de musica", "caixa som", "caixa de som", "speaker"),
++    "falante_musica": ("falante de música", "falante de musica", "alto falante", "auto falante"),
++    "caixa_som": ("caixa som", "caixa de som", "caixa de som bluetooth", "fone", "fones", "fone de ouvido", "fone bluetooth", "headset", "speaker"),
+     "microfone": ("microfone", "microfones", "audio"),
+     "flex": ("flex", "flex principal", "flex de video", "flex de vídeo/tela", "flex power e volume", "flex principal / main"),
+     "memoria": ("memoria", "armazenamento", "memoria interna"),
+@@ -579,7 +580,7 @@
+     "suporte": ("suporte", "suportes", "suportes e acessórios veiculares", "suportes e acessorios veiculares"),
+     "acessorio": ("acessorio", "acessorios", "acessório", "acessórios"),
+     "gadget": ("gadget", "gadgets", "gadgets e conveniência", "gadgets e conveniencia"),
+-    "energia": ("energia portátil", "energia portatil", "power bank", "powerbank"),
++    "energia": ("energia portátil", "energia portatil", "portatil", "portátil", "carregador portatil", "carregador portátil", "power bank", "powerbank", "bateria portatil", "bateria portátil"),
+     "eletronico": ("eletrônico", "eletrônicos", "eletronico", "eletronicos", "eletrônicos diversos", "eletronicos diversos"),
+     "audio_som": ("áudio e som", "audio e som"),
+     "medicao": ("medição e diagnóstico", "medicao e diagnostico"),
+@@ -614,7 +615,7 @@
+     "conector_carga": ("conector de carga avulso",),
+     "flex_conector_bateria": ("flex e conector de bateria",),
+     "flex_conector_tela": ("flex e conector de tela",),
+-    "dock": ("dock de carga",),
++    "dock": ("subplaca de carga",),
+     "antena": ("antenas",),
+     "antena_interna": ("antenas internas",),
+     "cabo": ("cabos e adaptadores", "cabos e conectividade"),
+@@ -625,7 +626,8 @@
+     "tampas_traseiras": ("tampas traseiras",),
+     "falante": ("áudio e microfones",),
+     "falante_auricular": ("falante auricular",),
+-    "falante_musica": ("falante de música",),
++    "falante_musica": ("falante de música", "alto falante"),
++    "caixa_som": ("caixa som",),
+     "microfone": ("áudio e microfones",),
+     "flex": ("flex",),
+     "acessorio": ("acessórios",),
+@@ -819,9 +821,74 @@
+                  [boundary.format(v) for v in variants]]
+ 
+ 
++NON_DEVICE_SEARCH_CATEGORY_KEYS = frozenset({
++    "capa", "pelicula", "cabo", "carregador", "suporte", "energia", "acessorio",
++    "caixa_som", "gadget", "eletronico", "audio_som", "casa", "limpeza", "insumo",
++    "ferramenta", "medicao", "maquinas", "periferico", "tv",
++})
++
++
++def _fold_search_text(value) -> str:
++    import unicodedata as _ud
++    text = _ud.normalize("NFD", str(value or "").lower())
++    text = "".join(c for c in text if _ud.category(c) != "Mn")
++    return " ".join(re.sub(r"[^a-z0-9]+", " ", text).split())
++
++
++def _search_word_patterns(search: str) -> list[str]:
++    ignorar = {"de", "do", "da", "das", "dos", "para", "com", "sem", "e", "a", "o",
++               "os", "as", "um", "uma", "uns", "umas", "the", "por", "pra", "pro"}
++    words = [w for w in _fold_search_text(search).split() if w and w not in ignorar]
++    return [f"%{w}%" for w in dict.fromkeys(words)]
++
++
++def _product_text_search_clause(search: str) -> tuple[str, list[str]]:
++    patterns = _search_word_patterns(search)
++    if not patterns:
++        return "", []
++    regexes = [r"(^|[^a-z0-9])" + re.escape(p[1:-1]) + r"([^a-z0-9]|$)" for p in patterns]
++    clause = """p.id IN (
++        SELECT p.id FROM products p
++        WHERE NOT EXISTS (
++            SELECT 1 FROM unnest(%s::text[]) required_word
++            WHERE translate(lower(concat_ws(' ', p.name, p.description, p.product_code,
++                  p.sku, p.manufacturer_code, p.commercial_name,
++                  COALESCE(p.metadata->'search_tags','[]'::jsonb)::text,
++                  COALESCE((SELECT string_agg(a.alias,' ') FROM bot_product_aliases a
++                            WHERE a.product_id=p.id AND a.active),'')
++              )),'áàâãéêíóôõúç','aaaaeeiooouc') !~ required_word
++        )
++    )"""
++    return clause, [regexes]
++
++
++def _product_alias_search_clause(search: str) -> tuple[str, list[str]]:
++    patterns = _search_word_patterns(search)
++    if not patterns:
++        return "", []
++    clause = """p.id IN (
++        SELECT p.id FROM products p
++        WHERE EXISTS (
++            SELECT 1 FROM bot_product_aliases a
++            WHERE a.product_id=p.id AND a.active
++              AND NOT EXISTS (
++                  SELECT 1 FROM unnest(%s::text[]) required_word
++                  WHERE translate(lower(a.alias),'áàâãéêíóôõúç','aaaaeeiooouc') NOT LIKE required_word
++              )
++        )
++    )"""
++    return clause, [patterns]
++
++
+ def _product_search_clause(search: str) -> tuple[str, list[str]]:
+-    clause, params = _product_identity_search_clause(search)
+     category = _category_search_key(search)
++    if category in NON_DEVICE_SEARCH_CATEGORY_KEYS:
++        return _product_text_search_clause(search)
++    clause, params = _product_identity_search_clause(search)
++    alias_clause, alias_params = _product_alias_search_clause(search)
++    if alias_clause:
++        clause = f"(({clause}) OR ({alias_clause}))"
++        params = params + alias_params
+     normalized_category = "translate(lower(search_category.name),'áàâãéêíóôõúç','aaaaeeiooouc')"
+     if category in {"camera", "camera_frontal", "camera_traseira"}:
+         condition = f"{normalized_category} !~ '(lente|vidro|pelicula)'"
+@@ -13196,6 +13263,7 @@
+     create_panel_bot_catalog_router(
+         db,
+         search_clause_builder=_product_search_clause,
++        text_search_clause_builder=_product_text_search_clause,
+     )
+ )
+ 
+--- a/panel_bot_catalog_api.py
++++ b/panel_bot_catalog_api.py
+@@ -488,6 +488,14 @@
+         ), aliases AS (
+             SELECT category_id,array_agg(value ORDER BY value) AS names
+             FROM alias_values WHERE value<>'' GROUP BY category_id
++        ), custom_alias_values AS (
++            SELECT DISTINCT e.category_id,btrim(alias.alias) AS value
++            FROM eligible e
++            JOIN bot_product_aliases alias ON alias.product_id=e.product_id AND alias.active
++            WHERE NULLIF(btrim(alias.alias),'') IS NOT NULL
++        ), custom_aliases AS (
++            SELECT category_id,array_agg(value ORDER BY value) AS names
++            FROM custom_alias_values WHERE value<>'' GROUP BY category_id
+         ), maker_values AS (
+             SELECT DISTINCT ancestor.id AS category_id,b.id,b.name
+             FROM catalog_visible_product_brands maker
+@@ -506,12 +514,14 @@
+         SELECT category.id::text AS id,category.name,category.parent_id::text AS parent_id,
+                category.path,category.root_id::text AS root_id,category.depth,
+                category.normalization_tags AS aliases,coalesce(totals.n,0) AS product_count,
+-               makers.names AS manufacturers,aliases.names AS product_aliases
++               makers.names AS manufacturers,aliases.names AS product_aliases,
++               custom_aliases.names AS custom_aliases
+         FROM category_tree category
+         JOIN catalog_effective_categories vis ON vis.category_id=category.id AND vis.is_visible
+         LEFT JOIN totals ON totals.category_id=category.id
+         LEFT JOIN makers ON makers.category_id=category.id
+         LEFT JOIN aliases ON aliases.category_id=category.id
++        LEFT JOIN custom_aliases ON custom_aliases.category_id=category.id
+         WHERE category.bot_path_enabled
+         ORDER BY category.path
+         """
+@@ -532,6 +542,7 @@
+             "visible": True,
+             "aliases": _as_list(row["aliases"]),
+             "product_aliases": _as_list(row["product_aliases"]),
++            "custom_aliases": _as_list(row["custom_aliases"]),
+             "product_count": int(row["product_count"] or 0),
+             "manufacturers": row["manufacturers"] or [],
+         })
+@@ -841,6 +852,10 @@
+                        JOIN suppliers supplier ON supplier.id=product_supplier.supplier_id
+                        WHERE product_supplier.product_id=p.id),'[]'::jsonb) AS suppliers,
+                    COALESCE(p.metadata->'search_tags','[]'::jsonb) AS search_tags,
++                   COALESCE((SELECT jsonb_agg(alias.alias ORDER BY alias.alias)
++                       FROM bot_product_aliases alias
++                       WHERE alias.product_id=p.id AND alias.active),'[]'::jsonb)
++                       AS bot_product_aliases,
+                    COALESCE(p.metadata->>'battery_model_code','') AS battery_model_code,
+                    COALESCE((SELECT jsonb_agg(jsonb_build_object(
+                        'id',model.id::text,'name',model.name,'brand_id',model_brand.id::text,
+@@ -923,6 +938,7 @@
+             item["stock_quantity"] = None
+         item.pop("requested_category_name", None)
+         item["search_tags"] = _as_list(item.get("search_tags"))
++        item["bot_product_aliases"] = _as_list(item.get("bot_product_aliases"))
+         item["suppliers"] = _as_list(item.get("suppliers"))
+         item["battery_model_code"] = item.get("battery_model_code") or None
+         item["device_models"] = item.get("device_models") or []
+@@ -966,6 +982,25 @@
+         return {"source": "panel", "policy": "orders_catalog_visibility_v1",
+                 "categories": categories}
+ 
++    @router.get("/api/bot/panel-catalog/alias-match")
++    def get_panel_bot_alias_match(q: str = Query(min_length=1, max_length=120)):
++        normalized_query = f" {_normalize_identifier(q)} "
++        if not normalized_query.strip():
++            return {"source": "panel", "matched": False}
++        with db_context_factory() as conn:
++            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
++            _set_read_query_limits(conn)
++            _require_catalog_ready(conn)
++            rows = conn.execute(
++                "SELECT alias FROM bot_product_aliases WHERE active=TRUE"
++            ).fetchall()
++        for row in rows:
++            raw_alias = row.get("alias") if isinstance(row, dict) else row[0]
++            alias = _normalize_identifier(raw_alias)
++            if len(alias) >= 2 and f" {alias} " in normalized_query:
++                return {"source": "panel", "matched": True}
++        return {"source": "panel", "matched": False}
++
+     @router.get("/api/bot/panel-catalog/products")
+     def get_panel_bot_category_products(
+         category_id: str = Query(min_length=1, max_length=80),
+--- a/catalog_service_auth.py
++++ b/catalog_service_auth.py
+@@ -24,6 +24,7 @@
+     "/api/bot/catalog-source",
+     "/api/bot/panel-catalog/categories",
+     "/api/bot/panel-catalog/products",
++    "/api/bot/panel-catalog/alias-match",
+ })
+ 
+ # Temporary compatibility for a legacy bot instance that does not yet attach
+--- a/waha.py
++++ b/waha.py
+@@ -3543,10 +3543,20 @@
+     "modulo", "mod", "modu", "bateria", "baterias", "bat",
+     "subplaca", "subplacas", "sub placa", "sub placas", "placa sub", "placas sub",
+     "placa de carga", "placa carga", "plaquinha de carga", "plaquinha carga",
+-    "pelicula", "película", "tampa", "antena", "carregador",
+-    "capinha", "capa", "cabo", "conector", "flex", "camera",
+-    "aro", "aros", "botao", "botão", "botoes", "botoes externos",
++    "dock", "dock de carga", "base de carga", "placa mae", "placa mãe",
++    "pelicula", "película", "tampa", "tampas", "antena", "carregador",
++    "capinha", "capa", "capas", "case", "cabo", "conector", "flex", "camera",
++    "aro", "aros", "carcaca", "carcaça", "chassi", "chassis", "frame", "frames",
++    "lente", "lentes", "tampa traseira", "vidro traseiro",
++    "botao", "botão", "botoes", "botoes externos",
+     "biometria", "sensor", "cor", "cores",
++    "suporte", "suportes", "suporte veicular", "suportes veiculares",
++    "caixa de som", "caixa som", "caixa", "alto falante", "auto falante",
++    "falante", "auricular", "microfone",
++    "fone", "fones", "fone de ouvido", "fone bluetooth", "headset", "bluetooth",
++    "acessorio", "acessório", "acessorios", "acessórios",
++    "energia portatil", "energia portátil", "power bank", "powerbank",
++    "portatil", "portátil", "carregador portatil", "carregador portátil",
+ }
+ 
+ 
+@@ -3575,15 +3585,22 @@
+             _normalizar_modelo_solicitado as _normalizar_pista,
+         )
+         assinatura = _assinatura_pista(_normalizar_pista(mensagem))
+-        if not assinatura:
+-            return False
+-        marca = _marca_pista(mensagem)
+-        marca = _canonica_pista(marca) if marca else None
+-        for entry in (_carregar_indice_pista().get("entries") or []):
+-            if entry.get("assinatura") != assinatura:
+-                continue
+-            if marca and _canonica_pista(entry.get("marca")) != marca:
+-                continue
++        if assinatura:
++            marca = _marca_pista(mensagem)
++            marca = _canonica_pista(marca) if marca else None
++            for entry in (_carregar_indice_pista().get("entries") or []):
++                if entry.get("assinatura") != assinatura:
++                    continue
++                if marca and _canonica_pista(entry.get("marca")) != marca:
++                    continue
++                return True
++    except Exception:
++        pass
++    # Apelidos de produtos cadastrados no painel podem identificar um item
++    # mesmo sem termo de categoria/modelo conhecido pela lista fixa.
++    try:
++        from modules.atual_catalogo_painel import tem_alias_produto_painel
++        if tem_alias_produto_painel(mensagem):
+             return True
+     except Exception:
+         pass
+--- a/panel_db_catalog.py
++++ b/panel_db_catalog.py
+@@ -252,6 +252,15 @@
+             raise CatalogApiError("índice de categorias inválido")
+         return categories
+ 
++    def match_product_alias(self, query: str) -> bool:
++        query = str(query or "").strip()
++        if not query or len(query) > 120:
++            return False
++        payload = self._get_json("/api/bot/panel-catalog/alias-match", {"q": query})
++        if not isinstance(payload, dict) or not isinstance(payload.get("matched"), bool):
++            raise CatalogApiError("resposta inesperada da API de apelidos")
++        return payload["matched"]
++
+     def identify_code(self, query: str) -> dict:
+         query = str(query or "").strip()
+         if not query or len(query) > 80:
+--- a/atual_catalogo_painel.py
++++ b/atual_catalogo_painel.py
+@@ -45,7 +45,7 @@
+ 
+ @contextmanager
+ def normalizacao_por_consulta():
+-    """Memoize somente texto puro, limitado Ã  consulta e isolado por contexto."""
++    """Memoize somente texto puro, limitado à consulta e isolado por contexto."""
+     if _NORMALIZATION_SCOPE.get() is not None:
+         yield
+         return
+@@ -61,7 +61,7 @@
+     """Pin one source/client for the current message."""
+     source = str(source or "").strip().lower()
+     if source != "database":
+-        raise ValueError("fonte de catÃ¡logo invÃ¡lida")
++        raise ValueError("fonte de catálogo inválida")
+     token = _ACTIVE_CATALOG_ROUTE.set((client, source))
+     try:
+         yield
+@@ -73,7 +73,7 @@
+     """Build the panel client from protected runtime configuration."""
+     base_url = os.getenv("ATUAL_PANEL_DATABASE_API_URL", "").strip()
+     if not base_url:
+-        raise ValueError("ATUAL_PANEL_DATABASE_API_URL Ã© obrigatÃ³rio")
++        raise ValueError("ATUAL_PANEL_DATABASE_API_URL é obrigatório")
+     token_file = os.getenv("BOT_CATALOG_API_TOKEN_FILE", "")
+     return CatalogApiClient(base_url, token_file=token_file, timeout=_REQUEST_TIMEOUT_SECONDS)
+ 
+@@ -176,12 +176,12 @@
+             items = payload.get("items") or []
+             total = payload.get("total")
+             if type(total) is not int or total < len(items):
+-                raise CatalogApiError("total de produtos invÃ¡lido")
+-            # Valide a primeira pÃ¡gina mesmo quando ela for a Ãºnica, curta
+-            # ou ampla demais para paginaÃ§Ã£o. Nunca deduza identidade do SKU.
++                raise CatalogApiError("total de produtos inválido")
++            # Valide a primeira página mesmo quando ela for a única, curta
++            # ou ampla demais para paginação. Nunca deduza identidade do SKU.
+             seen = {str(item.get("id") or "") for item in items}
+             if "" in seen or len(seen) != len(items):
+-                raise CatalogApiError("identidades ausentes ou duplicadas na paginaÃ§Ã£o")
++                raise CatalogApiError("identidades ausentes ou duplicadas na paginação")
+             # A short first page or an excessively broad search stays incomplete;
+             # the existing resolver must clarify rather than quote that sample.
+             if not 250 < total <= 5000 or len(items) != 250:
+@@ -192,11 +192,11 @@
+                     offset=len(collected), require_stock_quantity=True)
+                 rows = page.get("items") or []
+                 if page.get("total") != total or len(rows) != min(250, total-len(collected)):
+-                    raise CatalogApiError("catÃ¡logo alterado ou paginaÃ§Ã£o incompleta")
++                    raise CatalogApiError("catálogo alterado ou paginação incompleta")
+                 for item in rows:
+                     identity = str(item.get("id") or "")
+                     if not identity or identity in seen:
+-                        raise CatalogApiError("identidades duplicadas na paginaÃ§Ã£o")
++                        raise CatalogApiError("identidades duplicadas na paginação")
+                     seen.add(identity)
+                 collected.extend(rows)
+             return {**payload, "items": collected}
+@@ -234,12 +234,12 @@
+     """Recognize a message that contains only one code and optional greeting/request words."""
+     texto = str(mensagem or "").strip()
+     texto = re.sub(
+-        r"^(?:(?:bom dia|boa tarde|boa noite|oi|ol[aÃ¡])(?:\s+|[,;:]\s*))+",
++        r"^(?:(?:bom dia|boa tarde|boa noite|oi|ol[aá])(?:\s+|[,;:]\s*))+",
+         "", texto, flags=re.IGNORECASE,
+     )
+-    texto = re.sub(r"^(?:voc[eÃª]s?|tem)\s+tem\s+", "", texto, flags=re.IGNORECASE)
++    texto = re.sub(r"^(?:voc[eê]s?|tem)\s+tem\s+", "", texto, flags=re.IGNORECASE)
+     texto = re.sub(
+-        r"^(?:(?:qual\s+(?:e\s+)?(?:o\s+)?(?:modelo|c[oÃ³]digo)|modelo|c[oÃ³]digo)"
++        r"^(?:(?:qual\s+(?:e\s+)?(?:o\s+)?(?:modelo|c[oó]digo)|modelo|c[oó]digo)"
+         r"(?:\s+do\s+fabricante)?\s+)+",
+         "", texto, flags=re.IGNORECASE,
+     )
+@@ -253,9 +253,9 @@
+ 
+ 
+ def _separar_peca_modelo(mensagem: str) -> str:
+-    """Separe sÃ³ peÃ§a conhecida colada a uma identidade alfanumÃ©rica."""
+-    # "bateria pro MotoG10" usa preposiÃ§Ã£o; Pro depois do modelo continua
+-    # sendo variante distintiva e nÃ£o Ã© apagado.
++    """Separe só peça conhecida colada a uma identidade alfanumérica."""
++    # "bateria pro MotoG10" usa preposição; Pro depois do modelo continua
++    # sendo variante distintiva e não é apagado.
+     mensagem = re.sub(r"\b(tela|frontal|display|modulo|touch|touc|bateria|bat|dock|conector)\s+pro\s+",
+                       r"\1 para o ", mensagem, flags=re.IGNORECASE)
+     mensagem = re.sub(
+@@ -342,7 +342,7 @@
+ 
+ @lru_cache(maxsize=256)
+ def _aliases_comparaveis(aliases: tuple[str, ...]) -> tuple:
+-    """PrÃ©-calcule a mesma comparaÃ§Ã£o textual usada por _contem_frase."""
++    """Pré-calcule a mesma comparação textual usada por _contem_frase."""
+     return tuple((alias, _normalizar_consulta(alias)) for alias in aliases)
+ 
+ 
+@@ -370,8 +370,8 @@
+         familia = "battery" if nome_normalizado in {"bateria", "baterias", "bat"} else "screen"
+         normalizados.update(_LEGACY_QUERY_ALIASES[familia])
+     if _normalizar_consulta(nome) == _DOCK_CATEGORY_NAME:
+-        # O cadastro histÃ³rico tambÃ©m atribuÃ­a aliases de conector avulso ao
+-        # Dock. Remova-os antes de acrescentar os aliases prÃ³prios da placa.
++        # O cadastro histórico também atribuía aliases de conector avulso ao
++        # Dock. Remova-os antes de acrescentar os aliases próprios da placa.
+         normalizados = {
+             alias for alias in normalizados
+             if not re.search(r"\bconector(?:es)?\b", alias)
+@@ -397,6 +397,15 @@
+     return list(_aliases_produto_ordenados(textos))
+ 
+ 
++def _aliases_custom_categoria(categoria: dict) -> list[str]:
++    """Operator-entered product aliases; safe to route legacy families too."""
++    aliases = categoria.get("custom_aliases") or []
++    if isinstance(aliases, str):
++        aliases = [aliases]
++    textos = tuple(str(value) for value in aliases if value)
++    return list(_aliases_produto_ordenados(textos))
++
++
+ @lru_cache(maxsize=256)
+ def _aliases_produto_ordenados(aliases: tuple[str, ...]) -> tuple[str, ...]:
+     """Memoize only ordering of exact text; never store commercial records."""
+@@ -406,7 +415,7 @@
+ 
+ 
+ def _categoria_atributo_frontal(categoria: dict, indice: list[dict]) -> bool:
+-    """Aro qualifica a frontal; nÃ£o Ã© outra peÃ§a nem um frame avulso."""
++    """Aro qualifica a frontal; não é outra peça nem um frame avulso."""
+     nome = _normalizar_consulta(categoria.get("name"))
+     return bool(re.fullmatch(r"(?:(?:tela|frontal|display)\s+)?(?:com|sem)\s+aro", nome)) and any(
+         categoria.get("parent_id") == pai.get("id")
+@@ -484,32 +493,47 @@
+     ))
+ 
+ 
++def tem_alias_produto_painel(texto: str) -> bool:
++    """Check active operator-entered product aliases through the panel API."""
++    if not isinstance(texto, str) or not texto.strip():
++        return False
++    try:
++        from modules.panel_db_catalog import catalog_request_scope
++        with catalog_request_scope():
++            client, source = _cliente_e_fonte_atuais()
++            if source != "database":
++                return False
++            return bool(client.match_product_alias(texto))
++    except (CatalogApiError, ValueError):
++        return False
++
++
+ def _comparacao_modelo_comercial(texto: object) -> str:
+-    """Reutilize a comparaÃ§Ã£o final do legado sem consultar seu catÃ¡logo."""
++    """Reutilize a comparação final do legado sem consultar seu catálogo."""
+     valor = _normalizar_consulta(normalizar_atributos_comerciais(texto))
+-    # CÃ³digos explÃ­citos do A12 identificam variantes distintas, nÃ£o atributos
+-    # descartÃ¡veis. NÃ£o completar cÃ³digos nem remover zeros de outros literais.
++    # Códigos explícitos do A12 identificam variantes distintas, não atributos
++    # descartáveis. Não completar códigos nem remover zeros de outros literais.
+     valor = re.sub(r"\ba\s*12[\s()-]+(?:a\s*)?(125|127)\b\)?", r"a\1", valor)
+-    # HÃ­fen separa grafias do mesmo identificador; nÃ£o apague letras, pontos
++    # Hífen separa grafias do mesmo identificador; não apague letras, pontos
+     # ou membros de compatibilidade separados por barra.
+     valor = re.sub(r"(?<=[a-z0-9])-(?=[a-z0-9])", " ", valor)
+-    # c/aro e s/aro sÃ£o atributos, nÃ£o a letra final de A15C/A15S. Mantenha
+-    # tambÃ©m a distinÃ§Ã£o com/sem antes de aplicar as stopwords da consulta.
++    # c/aro e s/aro são atributos, não a letra final de A15C/A15S. Mantenha
++    # também a distinção com/sem antes de aplicar as stopwords da consulta.
+     valor = re.sub(r"\b([cs])\s*/\s*(aro|ci|flex|tv)\b",
+                    lambda match: ("com" if match[1] == "c" else "sem") + match[2], valor)
+     valor = re.sub(r"\b(com|sem|con)\s+(aro|ci|flex|tv)\b",
+                    lambda match: ("sem" if match[1] == "sem" else "com") + match[2], valor)
+-    # IP13 jÃ¡ Ã© convertido pelo normalizador original, mas o prefixo
++    # IP13 já é convertido pelo normalizador original, mas o prefixo
+     # iPhone13 ainda precisa de fronteira antes dos sufixos Pro/Pro Max.
+     valor = re.sub(r"\biphone(?=\d)", "iphone ", valor)
+     # Regras textuais de normalizar_base/canonizar_modelo do selecionador
+-    # original, sem suas buscas, pistas comerciais ou inferÃªncias de marca.
++    # original, sem suas buscas, pistas comerciais ou inferências de marca.
+     valor = re.sub(r"\bmoto\s*(?=[eg]\s*\d)", "moto ", valor)
+     valor = re.sub(r"\bmg\s*(\d)", r"g\1", valor)
+     valor = re.sub(r"\bred\s+mi\b", "redmi", valor)
+     valor = re.sub(r"\bedege\b", "edge", valor)
+-    # Regra de canonizar_modelo: SM Ã© prefixo tÃ©cnico, nÃ£o a letra S/M
+-    # acrescentada ao cÃ³digo. A127 continua distinto de A127F.
++    # Regra de canonizar_modelo: SM é prefixo técnico, não a letra S/M
++    # acrescentada ao código. A127 continua distinto de A127F.
+     valor = re.sub(r"\bsm[-\s]*([a-z]\d{1,4}[a-z]?)\b", r"\1", valor)
+     valor = re.sub(r"\b([a-z]{1,3})-([a-z]\d+[a-z0-9]*)\b", r"\1\2", valor)
+     valor = re.sub(r"\bbt\s+(s\d+[a-z0-9]*)\b", r"bt\1", valor)
+@@ -519,12 +543,12 @@
+         r"\b(?=[a-z0-9]*\d)([a-z0-9]+?)(pro|max|plus|mini|power|play|core|lite|neo|ultra|fe|prime)\b",
+         r"\1 \2", valor,
+     )
+-    # A mesma equivalÃªncia Note10/Note 10 vale para Smart8, MS60, iPad9
+-    # e demais prefixos. NÃ£o descarte o prefixo nem a letra final.
++    # A mesma equivalência Note10/Note 10 vale para Smart8, MS60, iPad9
++    # e demais prefixos. Não descarte o prefixo nem a letra final.
+     valor = re.sub(r"\b([a-z]{2,})(?=\d)", r"\1 ", valor)
+     valor = normalizar_modelo_comparacao(valor)
+-    # A comparaÃ§Ã£o legada separa a letra final. Aqui ela fica atÃ´mica para
+-    # nÃ£o desaparecer nas stopwords: A52 S == A52S, mas A52 != A52S.
++    # A comparação legada separa a letra final. Aqui ela fica atômica para
++    # não desaparecer nas stopwords: A52 S == A52S, mas A52 != A52S.
+     return re.sub(r"(?<=\d)\s+([a-z])\b", r"\1", valor)
+ 
+ 
+@@ -543,8 +567,8 @@
+                 del tokens[start:start + len(alias_tokens)]
+                 break
+     tokens = _comparacao_modelo_comercial(" ".join(tokens)).split()
+-    # Um alias composto identifica a categoria, mas seus atributos explÃ­citos
+-    # continuam filtros de SKU: "tela OLED" nunca equivale sÃ³ a "tela".
++    # Um alias composto identifica a categoria, mas seus atributos explícitos
++    # continuam filtros de SKU: "tela OLED" nunca equivale só a "tela".
+     atributos = set(_comparacao_modelo_comercial(alias_categoria).split()) - set(
+         _comparacao_modelo_comercial(remover_atributos_modelo(alias_categoria)).split()
+     )
+@@ -600,8 +624,15 @@
+         "model", "modelo", "descricao", "marca", "codigo",
+     )
+     valores = [produto.get(campo) for campo in campos]
+-    tags = produto.get("search_tags") or produto.get("tags") or []
+-    valores.extend(tags if isinstance(tags, (list, tuple, set)) else [tags])
++    for campo_tags in (
++        "search_tags", "tags", "bot_product_aliases",
++        "product_aliases", "aliases", "normalization_tags",
++    ):
++        tags = produto.get(campo_tags) or []
++        if isinstance(tags, str):
++            tags = [tags]
++        if isinstance(tags, (list, tuple, set)):
++            valores.extend(tags)
+     for campo in ("compatible_models", "device_models"):
+         for modelo in produto.get(campo) or []:
+             if isinstance(modelo, dict):
+@@ -618,7 +649,7 @@
+ 
+ 
+ def _marcas_aparelho(produto: dict) -> set[str]:
+-    # `brand_name` no catÃ¡logo do painel Ã© marca/fabricante comercial da peÃ§a.
++    # `brand_name` no catálogo do painel é marca/fabricante comercial da peça.
+     # Fabricante do aparelho vem das compatibilidades do modelo.
+     marcas = {str(produto["device_brand"]).strip()} if produto.get("device_brand") else set()
+     for campo, brand_key in (("compatible_models", "brand"), ("device_models", "brand_name")):
+@@ -629,8 +660,8 @@
+ 
+ 
+ def _aliases_marca_comerciais() -> dict[str, set[str]]:
+-    # Delta textual de atual_consulta_catalogo_final.ALIASES_MARCA. NÃ£o
+-    # importe aquele mÃ³dulo: ele tambÃ©m carrega leitores SQL e contexto Redis.
++    # Delta textual de atual_consulta_catalogo_final.ALIASES_MARCA. Não
++    # importe aquele módulo: ele também carrega leitores SQL e contexto Redis.
+     complementos = {
+         "tablet samsung": {"tablet samsung", "tablet galaxy", "tablet"},
+         "samsung": {"galaxy", "sm"}, "motorola": {"motorla"},
+@@ -748,7 +779,7 @@
+ 
+ 
+ def _identidades_modelo_vinculado(valor: object) -> list[str]:
+-    # Retire c/aro etc. ANTES de separar barras, senÃ£o "c" vira aparelho.
++    # Retire c/aro etc. ANTES de separar barras, senão "c" vira aparelho.
+     texto = remover_atributos_modelo(valor)
+     # Product finish can be appended to the linked phone model by suppliers.
+     texto = re.sub(r"\bcurvad[oa]s?\b", " ", texto)
+@@ -758,7 +789,7 @@
+     texto = re.sub(
+         r"\b(?:premium|genuina|soft|dr|jh)\b|\bnao precisa trocar eprom\b|"
+         r"\bnao precisa trc eprom\b|"
+-        r"\b1(?:a|Âª)?\s+geracao\b",
++        r"\b1(?:a|ª)?\s+geracao\b",
+         " ", texto,
+     )
+     partes = [_comparacao_modelo_comercial(_chave_familia_modelo(parte))
+@@ -803,7 +834,7 @@
+     for modelo in _modelos_compativeis(produto):
+         marca = modelo.get("brand") or modelo.get("brand_name")
+         marca_canonica = _marca_canonica(marca) if marca else ""
+-        # Marca e modelo devem vir do mesmo vÃ­nculo, nÃ£o de duas
++        # Marca e modelo devem vir do mesmo vínculo, não de duas
+         # compatibilidades independentes presentes no mesmo SKU.
+         if marca_explicita and marca_canonica and marca_explicita != marca_canonica:
+             continue
+@@ -811,9 +842,9 @@
+         identidades = [identidade for valor in valores[:3]
+                        for identidade in _identidades_modelo_vinculado(valor)]
+         marcadores = _MODEL_DISAMBIGUATORS | {"power", "redmi", "poco", "mi"}
+-        # Marcadores e letras finais pertencem Ã  identidade, nÃ£o ao estoque.
+-        # Um cÃ³digo tÃ©cnico alternativo pode ser alias, mas A52 nÃ£o abrevia
+-        # A52S (nem 10 abrevia 10C) dentro da mesma famÃ­lia numÃ©rica.
++        # Marcadores e letras finais pertencem à identidade, não ao estoque.
++        # Um código técnico alternativo pode ser alias, mas A52 não abrevia
++        # A52S (nem 10 abrevia 10C) dentro da mesma família numérica.
+         assinaturas = {}
+         for identidade in identidades:
+             assinatura = frozenset(identidade.split()) & marcadores
+@@ -834,10 +865,10 @@
+             if not normalizado:
+                 continue
+             tokens_modelo = set(re.findall(r"[a-z0-9]+", normalizado))
+-            # Cada membro/alias declara uma identidade. A01/A02 Core nÃ£o
+-            # declara A01 Core; a uniÃ£o de tokens nÃ£o pode autorizar o SKU.
+-            # Rede omitida abre somente variantes da mesma famÃ­lia exata.
+-            # Sufixos comerciais continuam obrigatÃ³rios; rede explÃ­cita filtra.
++            # Cada membro/alias declara uma identidade. A01/A02 Core não
++            # declara A01 Core; a união de tokens não pode autorizar o SKU.
++            # Rede omitida abre somente variantes da mesma família exata.
++            # Sufixos comerciais continuam obrigatórios; rede explícita filtra.
+             redes = {"2g", "3g", "4g", "5g"}
+             marcadores_exatos = (_MODEL_DISAMBIGUATORS | {"power"}) - redes
+             if tokens_consulta & redes:
+@@ -891,12 +922,12 @@
+     if valor is None:
+         valor = produto.get("availability", produto.get("disponibilidade"))
+     if isinstance(valor, bool):
+-        return "disponÃ­vel" if valor else "indisponÃ­vel"
++        return "disponível" if valor else "indisponível"
+     texto = normalizar_texto(valor)
+     if texto in {"disponivel", "em estoque", "available", "true", "sim"}:
+-        return "disponÃ­vel"
++        return "disponível"
+     if texto in {"indisponivel", "fora de estoque", "esgotado", "unavailable", "false", "nao"}:
+-        return "indisponÃ­vel"
++        return "indisponível"
+     return None
+ 
+ 
+@@ -925,7 +956,7 @@
+ 
+ 
+ def _disponivel_para_cotacao_database(produto: dict) -> bool:
+-    """Somente o rÃ³tulo comercial explÃ­cito autoriza oferecer o produto."""
++    """Somente o rótulo comercial explícito autoriza oferecer o produto."""
+     rotulo = produto.get("availability_label")
+     return isinstance(rotulo, str) and _normalizar_consulta(rotulo) == "disponivel"
+ 
+@@ -1888,9 +1919,9 @@
+     if not unicos:
+         return None
+     if len(unicos) == 1:
+-        return f"Identifiquei {next(iter(unicos.values()))} pelo cÃ³digo {codigo}. Qual peÃ§a vocÃª procura, amg?"
++        return f"Identifiquei {next(iter(unicos.values()))} pelo código {codigo}. Qual peça você procura, amg?"
+     opcoes = ", ".join(unicos[key] for key in sorted(unicos))
+-    return f"Esse cÃ³digo aparece associado a mais de um modelo: {opcoes}. Qual deles vocÃª procura, amg?"
++    return f"Esse código aparece associado a mais de um modelo: {opcoes}. Qual deles você procura, amg?"
+ 
+ 
+ # Product-scoped PDM evidence is required for an explicit battery brand.
+@@ -2031,14 +2062,14 @@
+ 
+ 
+ def _codigos_tecnicos_na_mensagem(mensagem: str) -> list[str]:
+-    """Extrai tokens alfanumÃ©ricos de formato de cÃ³digo, sem adivinhar aliases."""
++    """Extrai tokens alfanuméricos de formato de código, sem adivinhar aliases."""
+     texto = str(mensagem or "")
+     tokens = re.findall(
+         r"(?<![a-z0-9])[a-z0-9]+(?:[-.,][a-z0-9]+)*(?![a-z0-9])",
+         texto,
+         flags=re.IGNORECASE,
+     )
+-    # TambÃ©m reconhece grafias separadas como "SM A515F" e "XT 2027".
++    # Também reconhece grafias separadas como "SM A515F" e "XT 2027".
+     compostos = []
+     for anterior, atual in zip(tokens, tokens[1:]):
+         if (
+@@ -2110,8 +2141,8 @@
+ 
+ def _classificar_confirmacao_modelo(mensagem: str) -> tuple[str | None, str]:
+     texto = _normalizar_consulta(mensagem).strip(" .,!?;:")
+-    afirmacoes = ("sim", "isso mesmo", "isso", "correto", "certinho", "exato", "exatamente", "confirmo", "pode ser", "Ã© esse", "e esse")
+-    negacoes = ("nÃ£o Ã© esse", "nao e esse", "nÃ£o", "nao", "n", "errado", "Ã© outro", "e outro")
++    afirmacoes = ("sim", "isso mesmo", "isso", "correto", "certinho", "exato", "exatamente", "confirmo", "pode ser", "é esse", "e esse")
++    negacoes = ("não é esse", "nao e esse", "não", "nao", "n", "errado", "é outro", "e outro")
+     for opcoes, decisao in ((afirmacoes, "sim"), (negacoes, "nao")):
+         for opcao in sorted(opcoes, key=len, reverse=True):
+             if texto == opcao:
+@@ -2240,9 +2271,9 @@
+                 elif cotacao == FALLBACK:
+                     resposta = FALLBACK
+                 else:
+-                    resposta = f"Perfeito, confirmado: {selecionado['label']}, amg. Qual peÃ§a vocÃª procura?"
++                    resposta = f"Perfeito, confirmado: {selecionado['label']}, amg. Qual peça você procura?"
+             else:
+-                resposta = f"Perfeito, confirmado: {selecionado['label']}, amg. Qual peÃ§a vocÃª procura?"
++                resposta = f"Perfeito, confirmado: {selecionado['label']}, amg. Qual peça você procura?"
+             return _resultado_confirmacao_modelo(
+                 mensagem,
+                 resposta,
+@@ -2264,7 +2295,7 @@
+                 )
+             return _resultado_confirmacao_modelo(
+                 mensagem,
+-                "Entendi, amg. Qual Ã© o modelo correto ou o cÃ³digo da etiqueta?",
++                "Entendi, amg. Qual é o modelo correto ou o código da etiqueta?",
+                 acao="pedir_modelo_correto",
+             )
+ 
+@@ -2284,10 +2315,10 @@
+         else:
+             labels = ", ".join(str(item.get("label") or "") for item in modelos_pendentes)
+             if len(modelos_pendentes) > 1:
+-                resposta = f"Esse cÃ³digo pode corresponder a {labels}. Qual modelo Ã© o seu, amg?"
++                resposta = f"Esse código pode corresponder a {labels}. Qual modelo é o seu, amg?"
+             else:
+                 label = (modelos_pendentes[0].get("label") or "esse modelo") if modelos_pendentes else "esse modelo"
+-                resposta = f"SÃ³ para confirmar, amg: o cÃ³digo {pendente.get('code')} corresponde a {label}. Ã‰ esse mesmo?"
++                resposta = f"Só para confirmar, amg: o código {pendente.get('code')} corresponde a {label}. É esse mesmo?"
+             return _resultado_confirmacao_modelo(
+                 mensagem,
+                 resposta,
+@@ -2337,13 +2368,13 @@
+     if len(modelos_por_codigo) == 1:
+         selecionado = modelos_por_codigo[0]
+         resposta = (
+-            f"SÃ³ para confirmar, amg: o cÃ³digo {codigo_escolhido} corresponde a "
+-            f"{selecionado['label']}. Ã‰ esse mesmo?"
++            f"Só para confirmar, amg: o código {codigo_escolhido} corresponde a "
++            f"{selecionado['label']}. É esse mesmo?"
+         )
+         modelo_resultado = selecionado
+     else:
+         labels = ", ".join(item["label"] for item in modelos_por_codigo)
+-        resposta = f"O cÃ³digo {codigo_escolhido} pode corresponder a {labels}. Qual modelo Ã© o seu, amg?"
++        resposta = f"O código {codigo_escolhido} pode corresponder a {labels}. Qual modelo é o seu, amg?"
+         modelo_resultado = None
+     return _resultado_confirmacao_modelo(
+         mensagem,
+@@ -2444,7 +2475,7 @@
+     if _OUTRA_PECA.search(texto_normalizado) and (not correspondencias or any(
+             _normalizar_consulta(cat.get("name")) in _TELAS for cat, _ in correspondencias)):
+         return FALLBACK
+-    # Sem categoria prÃ³pria reconhecida, protetor nÃ£o pode herdar a frontal.
++    # Sem categoria própria reconhecida, protetor não pode herdar a frontal.
+     if (correspondencias and re.search(r"\bprotetor(?:es)?\b", _normalizar_consulta(texto))
+             and all(_normalizar_consulta(categoria.get("name")) in
+                     {"telas/frontais", "telas frontais", "tela", "telas", "frontal", "frontais"}
+@@ -2485,6 +2516,7 @@
+             texto = sem_formato_tela(texto).strip()
+ 
+     termos = set()
++    apelido_custom = False
+     for categoria, alias in categorias:
+         if _normalizar_consulta(categoria.get("name")) == _DOCK_CATEGORY_NAME:
+             # All agreed Dock/subplate/charging-connector terms are one family
+@@ -2492,36 +2524,58 @@
+             aliases_dock = _DOCK_ALIASES + (("sub",) if alias == "sub" else ())
+             termos.update(_termos_sem_aliases(texto, aliases_dock))
+             continue
++        custom_da_categoria = {
++            _normalizar_consulta(valor)
++            for valor in _aliases_custom_categoria(categoria)
++        }
++        alias_eh_custom = _normalizar_consulta(alias) in custom_da_categoria
++        if alias_eh_custom:
++            apelido_custom = True
+         # A product alias identifies both the family and the specific item;
+         # retain its tokens so they narrow the product result instead of being
+         # discarded as though they were only a category label.
+-        if alias in _aliases_produto_categoria(categoria):
++        if alias in _aliases_produto_categoria(categoria) or alias_eh_custom:
+             termos.update(_termos_da_consulta(texto, ""))
+         else:
+             termos.update(_termos_da_consulta(texto, alias))
+     if buscar_produtos is _UNSET:
+         buscar_produtos = carregar_produtos_categoria
+ 
+-    # Em peÃ§as com vÃ­nculo de aparelho, quem autoriza identidade Ã© o vÃ­nculo
+-    # exato abaixo, nÃ£o a presenÃ§a da frase coloquial na descriÃ§Ã£o do SKU.
+-    # Qualidade/cor/aro explÃ­citos continuam filtros obrigatÃ³rios do produto.
++    tokens_genericos = set()
++    if apelido_custom:
++        for categoria, _ in categorias:
++            valores = [categoria.get("name") or ""]
++            aliases_cat = categoria.get("aliases") or []
++            if isinstance(aliases_cat, str):
++                aliases_cat = [aliases_cat]
++            valores.extend(str(v) for v in aliases_cat if v)
++            for valor in valores:
++                tokens_genericos.update(_comparacao_modelo_comercial(valor).split())
++
++    # Em peças com vínculo de aparelho, quem autoriza identidade é o vínculo
++    # exato abaixo, não a presença da frase coloquial na descrição do SKU.
++    # Qualidade/cor/aro explícitos continuam filtros obrigatórios do produto.
+     termos_filtro = termos
+     if any(_categoria_exige_modelo(categoria) for categoria, _ in categorias):
+         termos_filtro = set(_comparacao_modelo_comercial(texto).split()) - set(
+             _comparacao_modelo_comercial(remover_atributos_modelo(texto)).split()
+         )
+-    # Vidro avulso nÃ£o equivale ao conjunto frontal; atributo "com vidro"
+-    # nÃ£o muda o tipo solicitado. A seleÃ§Ã£o continua exigindo o modelo exato.
++        if apelido_custom:
++            termos_filtro = termos_filtro | (termos - tokens_genericos)
++    # Vidro avulso não equivale ao conjunto frontal; atributo "com vidro"
++    # não muda o tipo solicitado. A seleção continua exigindo o modelo exato.
+     pedir_vidro_avulso = _vidro_avulso(texto)
+     candidatos = []
+     termos_busca = termos
+     if any(_categoria_exige_modelo(categoria) for categoria, _ in categorias):
+-        # Qualidade/cor/aro continuam nos filtros do SKU, mas a prÃ©-busca
+-        # literal precisa de identidade: "SE com aro" nÃ£o busca "comaro".
++        # Qualidade/cor/aro continuam nos filtros do SKU, mas a pré-busca
++        # literal precisa de identidade: "SE com aro" não busca "comaro".
+         identidade = set(_comparacao_modelo_comercial(
+             remover_atributos_modelo(texto)
+         ).split())
+         termos_busca = termos & identidade
++        if apelido_custom:
++            termos_busca = termos_busca - tokens_genericos
+         # iPhone 5G/6G/7G/8G: o G e parte do modelo comercial, nao atributo.
+         mg = re.search(r"(?i)\biphone\s+(\d{1,2})\s*g\b", str(texto or ""))
+         if mg:
+@@ -2543,7 +2597,7 @@
+             return FALLBACK
+         itens = pagina.get("items") or []
+         if int(pagina.get("total") or 0) > len(itens):
+-            return "Encontrei vÃ¡rias opÃ§Ãµes, amg. Pode informar o modelo ou mais uma caracterÃ­stica?"
++            return "Encontrei várias opções, amg. Pode informar o modelo ou mais uma característica?"
+         candidatos.extend(
+             produto for produto in itens
+             if isinstance(produto, dict)
+@@ -2596,9 +2650,9 @@
+     texto_norm = _normalizar_consulta(texto)
+     if len(marcas) > 1 and not any(_contem_frase(texto_norm, marca) for marca in marcas):
+         opcoes = f"{marcas[0]} ou {marcas[1]}" if len(marcas) == 2 else ", ".join(marcas[:-1]) + f" ou {marcas[-1]}"
+-        return f"Esse modelo aparece em mais de um fabricante: {opcoes}. Qual vocÃª procura, amg?"
+-    # Estoque nÃ£o identifica o aparelho do cliente: resolva fabricante/modelo
+-    # com todos os vÃ­nculos elegÃ­veis antes de escolher SKUs cotÃ¡veis.
++        return f"Esse modelo aparece em mais de um fabricante: {opcoes}. Qual você procura, amg?"
++    # Estoque não identifica o aparelho do cliente: resolva fabricante/modelo
++    # com todos os vínculos elegíveis antes de escolher SKUs cotáveis.
+     if _fonte_database_ativa():
+         candidatos_com_dados = [
+             item for item in candidatos if product_has_current_quote_data(item)
+@@ -2613,13 +2667,13 @@
+     if relacao_com_varios_modelos:
+         return FALLBACK
+     if not termos and len(candidatos) > 1:
+-        return "Qual item ou modelo vocÃª procura, amg?"
++        return "Qual item ou modelo você procura, amg?"
+ 
+     if (_fonte_database_ativa()
+             and any("bateria" in _normalizar_consulta(categoria.get("path") or categoria.get("name"))
+                     for categoria, _ in categorias)):
+         # Any battery lookup by handset should surface the printed battery
+-        # model code when the catalog has one, not only explicit "qual cÃ³digo"
++        # model code when the catalog has one, not only explicit "qual código"
+         # questions. The same path also formats compatibility and availability.
+         return _responder_codigo_modelo_bateria(candidatos, mensagem=texto)
+ 
+@@ -2628,10 +2682,10 @@
+     modelo_confirmado_no_banco = _fonte_database_ativa() and any(
+         _categoria_exige_modelo(categoria) for categoria, _ in categorias
+     )
+-    # Muitas variantes do mesmo modelo confirmado nÃ£o tornam o modelo desconhecido.
+-    # A pÃ¡gina completa, disponibilidade e vÃ­nculo de modelo jÃ¡ foram verificados.
++    # Muitas variantes do mesmo modelo confirmado não tornam o modelo desconhecido.
++    # A página completa, disponibilidade e vínculo de modelo já foram verificados.
+     if len(candidatos) > 5 and not modelo_confirmado_no_banco:
+-        return "Encontrei vÃ¡rias opÃ§Ãµes, amg. Pode informar o modelo ou mais uma caracterÃ­stica?"
++        return "Encontrei várias opções, amg. Pode informar o modelo ou mais uma característica?"
+     resposta = _formatar_resposta(candidatos, mensagem=texto)
+     if _fonte_database_ativa() and all(
+         _normalizar_consulta(categoria.get("name")) == _DOCK_CATEGORY_NAME
+@@ -2679,7 +2733,7 @@
+     if not re.search(r"\r?\n|[,;]|\b(?:e|ou|tambem)\b", texto_original, re.IGNORECASE):
+         return None
+     texto_bruto = re.sub(
+-        r"(?m)^[ \t]*(?:[-*â€¢][ \t]*|\d+[.)-][ \t]*)", "", texto_original
++        r"(?m)^[ \t]*(?:[-*•][ \t]*|\d+[.)-][ \t]*)", "", texto_original
+     )
+     texto = _normalizar_consulta(texto_bruto)
+     if not texto:
+@@ -2700,7 +2754,7 @@
+             entre = texto[filtrados[-1]["start"]:marcador["start"]]
+             if (marcador["alias"] in _QUALIDADES_LEGADAS
+                     and not re.search(r"\r?\n|[,;]|\b(?:e|ou|tambem)\b", entre)):
+-                # "tela A51 oled" Ã© um item com qualidade, nÃ£o duas telas.
++                # "tela A51 oled" é um item com qualidade, não duas telas.
+                 continue
+             aliases = (_DOCK_ALIASES if marcador["family"] == dock_id else _LEGACY_QUERY_ALIASES.get(
+                 marcador["family"].removeprefix("legacy:"), ()
+@@ -2824,7 +2878,7 @@
+ 
+     linhas = []
+     for linha in texto.splitlines():
+-        item = re.sub(r"^\s*(?:[-*â€¢]\s*|\d+\s*[.)-]\s*)", "", linha).strip()
++        item = re.sub(r"^\s*(?:[-*•]\s*|\d+\s*[.)-]\s*)", "", linha).strip()
+         if item:
+             linhas.append(item)
+     if len(linhas) < 2 or len(linhas) > _MAX_ITENS_LISTA_PAINEL:
+@@ -2858,7 +2912,7 @@
+ 
+ 
+ def preaquecer_normalizacao_catalogo() -> bool:
+-    """Prepare texto antes do primeiro atendimento; nÃ£o busque/cachÃª cotaÃ§Ãµes."""
++    """Prepare texto antes do primeiro atendimento; não busque/cachê cotações."""
+     try:
+         client = criar_cliente_catalogo_database()
+         if client.effective_source() != "database":
+@@ -2906,6 +2960,10 @@
+         # Aliases legados de produto incluem modelos e SKUs; nao podem engolir
+         # a identidade depois da pista explicita de tela ou bateria.
+         aliases += _aliases_produto_categoria(categoria)
++    else:
++        # Para telas/baterias, apenas apelidos cadastrados pelo operador
++        # entram no roteamento; nomes/SKUs de produto continuam fora daqui.
++        aliases += _aliases_custom_categoria(categoria)
+     if chassis_vazio and (categoria.get("product_count") or 0) > 0:
+         aliases += ["chassi", "chassis"]
+     # These are part names, not attributes or inferred device compatibility.
+@@ -2950,7 +3008,7 @@
+     # Full alias/name/path/parent inputs invalidate it, even if IDs are stable.
+     assinatura = tuple(tuple(repr(categoria.get(campo)) for campo in (
+         "id", "canonical_key", "name", "path", "parent_id", "aliases",
+-        "normalization_tags", "product_aliases",
++        "normalization_tags", "product_aliases", "custom_aliases",
+         *(("product_count", "active", "visible", "bot_enabled")
+           if _normalizar_consulta(categoria.get("name")) in {"chassis", "frames e aros"} else ()),
+     )) if isinstance(categoria, dict) else () for categoria in indice)
+--- a/atual_consulta_catalogo_final.py
++++ b/atual_consulta_catalogo_final.py
+@@ -5799,6 +5799,80 @@
+ 
+ _processar_catalogo_sem_escopo_api = processar_consulta_catalogo_final
+ 
++PANEL_PRIORITY_CATEGORY_NAMES = frozenset({
++    "Acessórios", "Capas e proteção", "Películas", "caixa som", "Carregadores e fontes",
++    "Cabos e adaptadores", "Energia portátil", "Suportes e acessórios veiculares",
++    "Memória e armazenamento", "Subplacas e conectores", "Subplaca de carga",
++    "Dock de carga", "Conector de carga avulso", "Chassis e estrutura", "Frames e aros",
++    "Câmeras", "Câmera frontal", "Câmera traseira", "Lentes e vidros de câmera",
++    "Tampas e vidros traseiros", "Tampas traseiras",
++})
++
++
++def _resolver_categoria_painel_prioritaria(chat_id, mensagem, contexto, gate):
++    """Resolve explicit non-legacy categories through the database catalog API first.
++
++    Accessories, charging boards/connectors, frames/aros, cameras/lenses and
++    back covers have their own taxonomy aliases and product aliases in the
++    panel. The legacy type index cannot express all of them safely, so the
++    panel resolver is authoritative for these families while tela/bateria keep
++    the legacy path unchanged, except when a custom operator product alias is
++    explicitly present in the message.
++    """
++    if (not isinstance(mensagem, str) or not mensagem.strip()
++            or gate.get("suppress") or gate.get("response") is not None
++            or gate.get("kind") == "CONTEXT_PRICE"
++            or _parece_mensagem_de_pedido(mensagem)):
++        return None
++    try:
++        from modules import atual_catalogo_painel as panel
++        if detectar_tipo(mensagem) in {"tela", "bateria"}:
++            if not panel.tem_alias_produto_painel(mensagem):
++                return None
++        with panel.catalog_fresh_read_scope():
++            indice = panel.carregar_indice()
++            if not isinstance(indice, list):
++                return None
++            corr = panel._categorias_correspondentes(mensagem, indice, include_legacy=True)
++            if not corr:
++                return None
++            nomes = [str(categoria.get("name") or "") for categoria, _alias in corr
++                     if isinstance(categoria, dict)]
++            if not nomes or any(not isinstance(categoria, dict) for categoria, _alias in corr):
++                return None
++            prioritarias = all(nome in PANEL_PRIORITY_CATEGORY_NAMES for nome in nomes)
++            apenas_apelido_custom = all(
++                panel._normalizar_consulta(alias) in {
++                    panel._normalizar_consulta(valor)
++                    for valor in panel._aliases_custom_categoria(categoria)
++                }
++                for categoria, alias in corr
++                if isinstance(categoria, dict)
++            )
++            if not (prioritarias or apenas_apelido_custom):
++                return None
++            resposta = panel.responder_consulta_categoria_painel(
++                mensagem, indice=indice, include_legacy=True,
++            )
++        if not isinstance(resposta, str) or not resposta.strip():
++            return None
++        clean = resposta.strip()
++        if clean == getattr(panel, "FALLBACK", "Vou verificar !") or clean == ATUAL_FALLBACK:
++            return None
++        return {
++            "consumido": True,
++            "acao": "responder_catalogo_painel",
++            "resposta": clean,
++            "tipo": None,
++            "marca": None,
++            "modelo": None,
++            "resultados": [],
++            "humano": False,
++        }
++    except Exception as exc:
++        print("[CATALOG PANEL] consulta não resolvida:", type(exc).__name__, flush=True)
++        return None
++
+ 
+ def processar_consulta_catalogo_final(chat_id, mensagem, contexto=None):
+     if isinstance(mensagem, str) and re.fullmatch(
+@@ -5837,6 +5911,11 @@
+                 if (subplate is not None and subplate.get("acao") == "responder_produto"
+                         and not subplate.get("humano")):
+                     return _compor_abertura_catalogo_sucesso(subplate)
++            panel_category = _resolver_categoria_painel_prioritaria(
++                chat_id, mensagem, contexto, gate,
++            )
++            if panel_category is not None:
++                return panel_category
+             category_code = _resolver_categoria_explicita_por_codigo(chat_id, mensagem, contexto)
+             if category_code is not None:
+                 return category_code

@@ -3543,10 +3543,20 @@ _TERMOS_PECA_CONHECIDA = {
     "modulo", "mod", "modu", "bateria", "baterias", "bat",
     "subplaca", "subplacas", "sub placa", "sub placas", "placa sub", "placas sub",
     "placa de carga", "placa carga", "plaquinha de carga", "plaquinha carga",
-    "pelicula", "película", "tampa", "antena", "carregador",
-    "capinha", "capa", "cabo", "conector", "flex", "camera",
-    "aro", "aros", "botao", "botão", "botoes", "botoes externos",
+    "dock", "dock de carga", "base de carga", "placa mae", "placa mãe",
+    "pelicula", "película", "tampa", "tampas", "antena", "carregador",
+    "capinha", "capa", "capas", "case", "cabo", "conector", "flex", "camera",
+    "aro", "aros", "carcaca", "carcaça", "chassi", "chassis", "frame", "frames",
+    "lente", "lentes", "tampa traseira", "vidro traseiro",
+    "botao", "botão", "botoes", "botoes externos",
     "biometria", "sensor", "cor", "cores",
+    "suporte", "suportes", "suporte veicular", "suportes veiculares",
+    "caixa de som", "caixa som", "caixa", "alto falante", "auto falante",
+    "falante", "auricular", "microfone",
+    "fone", "fones", "fone de ouvido", "fone bluetooth", "headset", "bluetooth",
+    "acessorio", "acessório", "acessorios", "acessórios",
+    "energia portatil", "energia portátil", "power bank", "powerbank",
+    "portatil", "portátil", "carregador portatil", "carregador portátil",
 }
 
 
@@ -3575,15 +3585,22 @@ def _tem_pista_de_peca_conhecida(mensagem):
             _normalizar_modelo_solicitado as _normalizar_pista,
         )
         assinatura = _assinatura_pista(_normalizar_pista(mensagem))
-        if not assinatura:
-            return False
-        marca = _marca_pista(mensagem)
-        marca = _canonica_pista(marca) if marca else None
-        for entry in (_carregar_indice_pista().get("entries") or []):
-            if entry.get("assinatura") != assinatura:
-                continue
-            if marca and _canonica_pista(entry.get("marca")) != marca:
-                continue
+        if assinatura:
+            marca = _marca_pista(mensagem)
+            marca = _canonica_pista(marca) if marca else None
+            for entry in (_carregar_indice_pista().get("entries") or []):
+                if entry.get("assinatura") != assinatura:
+                    continue
+                if marca and _canonica_pista(entry.get("marca")) != marca:
+                    continue
+                return True
+    except Exception:
+        pass
+    # Apelidos de produtos cadastrados no painel podem identificar um item
+    # mesmo sem termo de categoria/modelo conhecido pela lista fixa.
+    try:
+        from modules.atual_catalogo_painel import tem_alias_produto_painel
+        if tem_alias_produto_painel(mensagem):
             return True
     except Exception:
         pass
