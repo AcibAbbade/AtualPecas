@@ -59,3 +59,8 @@
   - WhatsApp 4 (`atual-04`): **70** pedidos/mensagens recebidas no coletor · 14 vinculados · 56 sem vínculo · 11 cupons preparados
 - Tela confirmada no navegador: totais históricos no cartão principal e “no mês · hoje” no detalhe, sem rolagem interna.
 - Patch: `coletor-windows-20261231/canais_whatsapp_contagem_real_20270101.patch`; backup `/home/backups/atualpecas/canais-contagem-real-20270101/`.
+
+## Revisão 7 — rótulo “Mensagens” (01/01/2027)
+
+- Alterado o rótulo do segundo balão dos canais WhatsApp 1, 2 e 3 de **“Respostas do bot”** para **“Mensagens”**; valores e subtítulo “X no mês corrente” mantidos.
+- Verificado no navegador nos 4 cartões; patch `canais_whatsapp_rotulo_mensagens_20270101.patch`; backup `/home/backups/atualpecas/canais-rotulo-mensagens-20270101/`.
