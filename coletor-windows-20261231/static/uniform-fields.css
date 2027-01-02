@@ -1,0 +1,200 @@
+/* Atual Pecas: 30ch field cap for generic controls. Component-owned search widths are excluded. */
+#app#app input:not(:where(#sales-customer-search, #return-list-customer-search)):not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="image"]):not([type="range"]):not([type="color"]):not(.search-name),
+#app#app select,
+#app#app textarea {
+  box-sizing: border-box !important;
+  width: min(30ch, 100%) !important;
+  max-width: min(30ch, 100%) !important;
+  min-width: 0 !important;
+}
+
+/* Quick Sale: equal, centered, responsive filter fields. */
+#app#app #sales-product-filters .sales-quick-toolbar {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  justify-content: center !important;
+  align-items: end !important;
+  gap: 6px !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  overflow: visible !important;
+}
+
+#app#app #sales-product-filters .sales-quick-toolbar > .sales-filter-field {
+  box-sizing: border-box !important;
+  flex: 0 1 30ch !important;
+  width: min(30ch, 100%) !important;
+  max-width: min(30ch, 100%) !important;
+  min-width: 0 !important;
+}
+
+#app#app #sales-product-filters .sales-quick-toolbar > .sales-filter-field > input:not([type="hidden"]),
+#app#app #sales-product-filters .sales-quick-toolbar > .sales-filter-field > select {
+  box-sizing: border-box !important;
+  flex: 1 1 auto !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+}
+
+#app#app #sales-product-filters .sales-quick-toolbar > .sales-quick-actions {
+  display: inline-flex !important;
+  flex: 0 0 auto !important;
+  align-items: center !important;
+  justify-content: center !important;
+  flex-wrap: nowrap !important;
+  gap: 4px !important;
+  white-space: nowrap !important;
+}
+
+#app#app #sales-product-filters .sales-quick-toolbar > .sales-show-unavailable {
+  flex: 0 0 auto !important;
+  align-self: end !important;
+}
+
+#app#app form.product-filters .product-filter-row select.input {
+  width: 100% !important;
+  max-width: 10rem !important;
+}
+#app#app .orders-split-layout .orders-search-toolbar input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="image"]):not([type="range"]):not([type="color"]) {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+}
+#app#app .orders-split-layout .orders-search-toolbar select {
+  width: 100% !important;
+  max-width: min(30ch, 100%) !important;
+  min-width: 0 !important;
+}
+
+/* Limite visual dos campos digitaveis: nao limita os dados digitados. */
+#app#app#app input:not(:where(#sales-customer-search, #return-list-customer-search)):not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="image"]):not([type="range"]):not([type="color"]):not([type="file"]),
+#app#app#app textarea,
+body.panel-authenticated .modal input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="image"]):not([type="range"]):not([type="color"]):not([type="file"]),
+body.panel-authenticated .modal textarea,
+body.panel-authenticated .modal select {
+  box-sizing: border-box;
+  max-width: min(30ch, 100%) !important;
+  min-width: 0 !important;
+}
+
+/* Dez dígitos de área útil nos formulários e listas. */
+:is(#app#app#app#app, body .modal, #panel-auth-gate) :is(
+  input:not([type]), input[type="text"], input[type="search"], input[type="email"],
+  input[type="tel"], input[type="password"], input[type="url"], textarea, select
+) {
+  min-width: min(14ch, 100%) !important;
+}
+
+/* A partir do décimo dígito, a medida acompanha o valor. */
+:is(#app#app#app#app, body .modal) input:is([type="number"], [inputmode="decimal"], [data-compact-number]) {
+  box-sizing: border-box !important;
+  flex: 0 0 auto !important;
+  width: calc(max(10ch, var(--compact-number-length, 1ch)) + 2ch) !important;
+  min-width: 12ch !important;
+  max-width: 100% !important;
+  padding-inline: .1ch !important;
+  justify-self: start;
+  font-variant-numeric: tabular-nums;
+}
+:is(#app#app#app#app, body .modal) input[type="number"]::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  width: var(--quantity-step-width, 1ch);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  opacity: 1;
+  cursor: pointer;
+  background: center / var(--quantity-arrow-width, 100%) var(--quantity-arrow-height, 14px) no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 16'%3E%3Cpath fill='%23444' d='M0 6l4-5 4 5zm0 4h8l-4 5z'/%3E%3C/svg%3E");
+}
+
+
+/* O editor reserva seis rem para números curtos e cresce com o valor. */
+:is(#app#app#app#app, body .modal) .product-editor-form [data-editor-section="inventory"]
+input:is([type="number"], [inputmode="decimal"], [data-compact-number]) {
+  width: max(6rem, calc(max(10ch, var(--compact-number-length, 1ch)) + 2ch)) !important;
+}
+
+@supports (field-sizing: content) {
+  :is(#app#app#app#app, body .modal) .product-editor-form [data-editor-section="inventory"]
+  input[type="text"][inputmode="decimal"] {
+    field-sizing: content;
+    width: auto !important;
+    min-width: max(6rem, 12ch) !important;
+  }
+}
+
+/* Códigos e opções curtas preservam o espaço de dez dígitos mais a decoração. */
+:is(#app#app#app#app, body .modal) .product-editor-form :is(
+  input[data-product-code][readonly]:not([value="Gerado automaticamente ao salvar"]), input[name="supplier_code"], input[name="manufacturer_code"], input[name="battery_model_code"],
+  input[name="frame_color"], input[name="color"], input[name="unit"]
+) {
+  width: max(6rem, 15ch) !important;
+}
+:is(#app#app#app#app, body .modal) .product-editor-form select:is(
+  [name="classe"], [name="frame_type"], [name="frame_edge"], [name="default_warranty_days"],
+  [name="availability_label"], [name="active"]
+) {
+  width: auto !important;
+  min-width: min(100%, max(6rem, 15ch)) !important;
+  field-sizing: content;
+  justify-self: start;
+}
+
+
+/* Barra compacta do pagamento do balcão: campos iguais e barra reduzida (02/01/2027). */
+#app#app#app#app .sales-payment-fields {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  align-items: flex-end !important;
+  gap: 5px !important;
+  width: fit-content !important;
+  max-width: 100% !important;
+  min-inline-size: 0 !important;
+  margin: 4px 0 0 !important;
+  padding: 2px 7px 5px !important;
+  box-sizing: border-box !important;
+}
+#app#app#app#app .sales-payment-fields > legend {
+  margin: 0 !important;
+  padding: 0 3px !important;
+  font-size: 10px !important;
+  font-weight: 700 !important;
+  line-height: 1 !important;
+}
+#app#app#app#app .sales-payment-fields > label {
+  display: grid !important;
+  grid-template-rows: auto 26px !important;
+  gap: 1px !important;
+  flex: 1 1 120px !important;
+  width: 120px !important;
+  min-width: 0 !important;
+  max-width: 140px !important;
+  margin: 0 !important;
+  color: #151619 !important;
+  font-size: 10px !important;
+  font-weight: 700 !important;
+  line-height: 1.1 !important;
+}
+#app#app#app#app .sales-payment-fields > label > span {
+  display: block !important;
+  overflow: hidden !important;
+  color: #151619 !important;
+  font-size: 10px !important;
+  line-height: 11px !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+#app#app#app#app .sales-payment-fields select,
+#app#app#app#app .sales-payment-fields input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]) {
+  box-sizing: border-box !important;
+  flex: 1 1 auto !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  height: 26px !important;
+  min-height: 26px !important;
+  padding: 2px 4px !important;
+  font-size: 11px !important;
+  line-height: 1.1 !important;
+}

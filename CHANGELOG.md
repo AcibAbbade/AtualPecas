@@ -3,6 +3,12 @@
 Formato inspirado em Keep a Changelog e Versionamento Semântico (SemVer).
 Escopo deste changelog: painel operacional (`atual-pecas-basic`), atendimento automático (Canais WhatsApp/WA4) e coletor de impressão.
 
+## [1.4.1] - 2027-01-02
+
+### Changed
+- **Vendas/balcão — barra “Pagamento do balcão”:** campos reduzidos e compactados em uma única linha dentro da barra cinza, com a barra ajustada ao conteúdo (`fit-content`/máx. 100%); todos os campos (Vendedor, Pagamento, Recebido em R$, Crédito e Crédito usado em R$) têm o mesmo tamanho, com controles de 26 px de altura e rótulos/legend de 10 px. Cache-busting atualizado em `index.html` (`uniform-fields.css` e `sales-workbench.js` rev `20270102-barra-pagamento-v1`).
+- Documentação `AJUSTE_BARRA_PAGAMENTO_BALCAO_20270102.md`, patch `barra_pagamento_balcao_20270102.patch` e cópias versionadas de `static/sales-workbench.js` e `static/uniform-fields.css`; backup `/home/backups/atualpecas/barra-pagamento-balcao-20270102/`.
+
 ## [1.4.0] - 2027-01-02
 
 ### Added
