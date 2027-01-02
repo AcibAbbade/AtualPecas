@@ -1080,7 +1080,6 @@ function salesDirectPrintFields(draft, actionsMarkup = '') {
       ${option('Pagamento', '', payment.payment_method || '')}${option('Pix', 'pix', payment.payment_method)}
       ${option('Dinheiro', 'dinheiro', payment.payment_method)}${draft.customer?.has_credit ? option('Crédito', 'credito', payment.payment_method) : ''}
     </select></label>
-    ${payment.payment_method === 'dinheiro' ? `<label><span>Recebido R$</span><input class="input" aria-label="Recebido em R$" placeholder="Recebido R$" type="number" min="0" step="0.01" value="${esc(payment.cash_received || '')}" oninput="setSalesDirectPayment('cash_received', this.value)"></label>` : ''}
     ${draft.customer?.has_credit ? `<label><span>Crédito</span><select class="input" aria-label="Crédito" onchange="setSalesDirectPayment('credit_decision', this.value, true)">
       ${option('Crédito', '', payment.credit_decision || '')}${option('Usar', 'usar', payment.credit_decision)}${option('Recusado', 'recusado', payment.credit_decision)}
     </select></label>` : ''}
@@ -1093,7 +1092,76 @@ function setSalesDirectPayment(field, value, refresh = false) {
   const draft = salesEnsureDraft();
   draft.directPayment ||= {};
   draft.directPayment[field] = value;
+  if (field === 'payment_method' && value !== 'dinheiro') delete draft.directPayment.cash_received;
   if (refresh) refreshSalesDraft(true);
+  if (field === 'payment_method' && value === 'dinheiro') openSalesCashModal(false);
+}
+
+function closeSalesCashModal() {
+  document.querySelectorAll('.modal-back.sales-cash-back').forEach(overlay => overlay.remove());
+  state.salesCashResume = false;
+}
+
+function openSalesCashModal(resumeFinalize = false) {
+  const draft = salesEnsureDraft();
+  if (!draft.directPayment || draft.directPayment.payment_method !== 'dinheiro') {
+    draft.directPayment ||= {};
+    draft.directPayment.payment_method = 'dinheiro';
+  }
+  document.querySelectorAll('.modal-back.sales-cash-back').forEach(overlay => overlay.remove());
+  state.salesCashResume = resumeFinalize === true;
+  const overlay = document.createElement('div');
+  overlay.className = 'modal-back sales-cash-back';
+  overlay.innerHTML = `<section class="modal sales-cash-modal" role="dialog" aria-modal="true" aria-labelledby="sales-cash-title">
+    <div class="modal-head"><h2 id="sales-cash-title">Digite o Valor recebido</h2><button type="button" class="modal-close" aria-label="Fechar" title="Fechar" onclick="closeSalesCashModal()">×</button></div>
+    <form class="sales-cash-form" onsubmit="continueSalesCash(event)">
+      <input class="input sales-cash-input" name="cash_received" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(draft.directPayment.cash_received || '')}" placeholder="R$ 0,00" aria-label="Valor recebido" autocomplete="off">
+      <div class="sales-cash-actions">
+        <button type="submit" class="primary">Continuar</button>
+        <button type="button" class="secondary" onclick="changeSalesPaymentMethod()">Alterar Forma de Pgt</button>
+      </div>
+    </form>
+  </section>`;
+  document.body.appendChild(overlay);
+  const input = overlay.querySelector('.sales-cash-input');
+  input?.focus();
+  input?.select?.();
+}
+
+function continueSalesCash(event) {
+  event.preventDefault();
+  const form = event.target;
+  const overlay = form.closest('.modal-back');
+  const input = form.querySelector('.sales-cash-input');
+  const raw = String(input?.value || '').trim().replace(',', '.');
+  const value = Number(raw);
+  if (!raw || !Number.isFinite(value) || value < 0) {
+    showToast('Digite um valor recebido válido.');
+    input?.focus();
+    return;
+  }
+  const draft = salesEnsureDraft();
+  draft.directPayment ||= {};
+  draft.directPayment.payment_method = 'dinheiro';
+  draft.directPayment.cash_received = raw;
+  const resume = state.salesCashResume === true;
+  state.salesCashResume = false;
+  overlay?.remove();
+  if (resume) return saveSalesDraft('direct');
+  refreshSalesDraft(false);
+}
+
+function changeSalesPaymentMethod() {
+  const draft = salesEnsureDraft();
+  if (draft.directPayment) {
+    draft.directPayment.payment_method = '';
+    delete draft.directPayment.cash_received;
+  }
+  state.salesCashResume = false;
+  closeSalesCashModal();
+  refreshSalesDraft(true);
+  const select = document.querySelector('.sales-payment-fields select[aria-label="Pagamento"]');
+  select?.focus();
 }
 
 function salesOrderActionsMarkup(draft = salesEnsureDraft()) {
@@ -1648,7 +1716,8 @@ async function saveSalesDraft(mode = 'save') {
     return showToast('Selecione o vendedor e informe o pagamento recebido.');
   }
   if (direct && payment.payment_method === 'dinheiro' && !String(payment.cash_received || '').trim()) {
-    return showToast('Informe quanto foi recebido em dinheiro.');
+    openSalesCashModal(mode === 'direct');
+    return;
   }
   if (direct && draft.customer?.has_credit && !payment.credit_decision) {
     return showToast('Ofereça o crédito disponível e registre a decisão do cliente.');

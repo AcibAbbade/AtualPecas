@@ -3,6 +3,12 @@
 Formato inspirado em Keep a Changelog e Versionamento Semântico (SemVer).
 Escopo deste changelog: painel operacional (`atual-pecas-basic`), atendimento automático (Canais WhatsApp/WA4) e coletor de impressão.
 
+## [1.4.4] - 2027-01-02
+
+### Added
+- **Vendas/balcão — popup de pagamento em dinheiro:** ao selecionar **Dinheiro**, abre o popup simples **“Digite o Valor recebido”** com campo numérico de largura total, botão **× Fechar** no cabeçalho e botões **Continuar** e **Alterar Forma de Pgt**. `Continuar` valida/grava `cash_received` e fecha (retomando finalização se o popup foi aberto por Finalizar/Salvar sem valor); `Alterar Forma de Pgt` limpa a forma e volta para “Pagamento”; `×` fecha mantendo a seleção; trocar para Pix/Crédito limpa o valor recebido. O campo inline “Recebido R$” foi removido da barra.
+- Documentação `POPUP_PAGAMENTO_DINHEIRO_20270102.md`, patch `popup_pagamento_dinheiro_20270102.patch` e backup `/home/backups/atualpecas/pagamento-dinheiro-popup-20270102/`; cache-busting `sales-workbench.js` popup-v1 e `uniform-fields.css` popup-v2.
+
 ## [1.4.3] - 2027-01-02
 
 ### Changed

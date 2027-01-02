@@ -320,3 +320,72 @@ input:is([type="number"], [inputmode="decimal"], [data-compact-number]) {
   padding: 0 1px !important;
   font-size: 8px !important;
 }
+
+/* Popup simples para pagamento em dinheiro (02/01/2027). */
+body .modal-back.sales-cash-back {
+  z-index: 2400 !important;
+  padding: 12px !important;
+}
+body .modal-back.sales-cash-back > .modal.sales-cash-modal {
+  width: min(340px, calc(100vw - 24px)) !important;
+  max-width: 340px !important;
+  padding: 12px 14px 14px !important;
+  border-radius: 9px !important;
+}
+body .modal-back.sales-cash-back .modal-head {
+  margin: 0 0 10px !important;
+  padding: 0 0 6px !important;
+  border-bottom: 1px solid #b8b8b8 !important;
+  background: transparent !important;
+}
+body .modal-back.sales-cash-back .modal-head h2 {
+  margin: 0 !important;
+  font-size: 15px !important;
+  line-height: 1.2 !important;
+}
+body .modal-back.sales-cash-back .modal-head .modal-close {
+  min-inline-size: 30px !important;
+  min-block-size: 30px !important;
+  font-size: 21px !important;
+  line-height: 1 !important;
+}
+.sales-cash-form {
+  display: grid !important;
+  gap: 10px !important;
+  margin: 0 !important;
+}
+body .modal-back.sales-cash-back .sales-cash-input {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  height: 42px !important;
+  min-height: 42px !important;
+  padding: 4px 8px !important;
+  font-size: 18px !important;
+  font-weight: 700 !important;
+  text-align: center !important;
+}
+.sales-cash-actions {
+  display: grid !important;
+  grid-template-columns: 1fr 1fr !important;
+  gap: 6px !important;
+}
+body .modal-back.sales-cash-back .sales-cash-actions button {
+  min-width: 0 !important;
+  min-height: 34px !important;
+  height: 34px !important;
+  padding: 4px 6px !important;
+  font-size: 10px !important;
+  line-height: 1.1 !important;
+  white-space: normal !important;
+}
+@media (max-width: 420px) {
+  .sales-cash-actions { grid-template-columns: 1fr !important; }
+}
+
+:is(#app#app#app#app, body .modal-back.sales-cash-back .modal.sales-cash-modal) input.sales-cash-input {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  flex: 1 1 auto !important;
+}
