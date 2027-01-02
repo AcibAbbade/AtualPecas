@@ -166,3 +166,14 @@
 - O seletor do cabeçalho controla o cálculo no iframe via `setChannelPeriod`; testado 30 → 7 dias: total 9.419 e custo R$ 76,93 no WhatsApp 1.
 - Barra de período duplicada dentro do iframe removida; layout sem rolagem.
 - Patch: `coletor-windows-20261231/canais_whatsapp_comandos_mesma_linha_20270101.patch`; backup `/home/backups/atualpecas/canais-comandos-mesma-linha-20270101/`.
+
+## Revisão 20 — mensagem resumida com total dos 4 canais e valor estimado da API Oficial (01/01/2027)
+
+- A linha abaixo dos comandos foi resumida e agora mostra, conforme o **Período** selecionado:
+  - **Total dos 4 canais** em mensagens (soma de WhatsApp 1–3 + Coletor).
+  - **Valor estimado para usar a API Oficial do WhatsApp** (soma dos custos dos 4 canais).
+  - Explicação do cálculo em texto menor: respostas de serviço em até 24h, 1.000 grátis/mês por número, R$ 0,035 por mensagem excedente e mensagens recebidas do cliente gratuitas, com data/hora de atualização.
+- Backend passou a devolver `totais.total_periodo`, `servico_periodo`, `gratuitas_periodo`, `mensagens_cobradas_periodo` e `custo_estimado`.
+- Exemplos: 30 dias → **116.565 mensagens** e **R$ 1.385,06**; 7 dias → **18.583 mensagens** e **R$ 108,40**.
+- Verificado no navegador: troca 30 → 7 dias atualiza o texto; sem rolagem/cortes.
+- Patch: `coletor-windows-20261231/canais_whatsapp_mensagem_resumo_20270101.patch`; backup `/home/backups/atualpecas/canais-mensagem-resumo-20270101/`.

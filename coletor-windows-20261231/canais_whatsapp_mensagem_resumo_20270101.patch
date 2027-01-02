@@ -1,0 +1,40 @@
+--- a/whatsapp_canais_ui.py
++++ b/whatsapp_canais_ui.py
+@@ -262,6 +262,11 @@
+             "respostas": sum(c["respostas"] for c in canais),
+             "fallbacks": sum(c["fallbacks"] for c in canais),
+             "total": sum(c["total"] for c in canais),
++            "total_periodo": sum(c["total_periodo"] for c in canais),
++            "servico_periodo": sum(c["servico_periodo"] for c in canais),
++            "gratuitas_periodo": sum(c["gratuitas_periodo"] for c in canais),
++            "mensagens_cobradas_periodo": sum(c["mensagens_cobradas_periodo"] for c in canais),
++            "custo_estimado": round(sum(float(c["custo_estimado"]) for c in canais), 2),
+         },
+     }
+ 
+@@ -401,7 +406,11 @@
+ .period-bar{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin:.1rem .45rem .25rem}
+ .period-bar label{font-size:.68rem;font-weight:700;color:#4b555c}
+ .period-bar select{font-family:inherit;font-size:.68rem;font-weight:700;color:#0b5c8f;background:#fff;border:1px solid #b8cfe0;border-radius:14px;padding:.12rem .55rem;min-height:1.6rem;cursor:pointer}
+-body.embedded .atualizado{margin:.1rem .45rem .25rem;font-size:.64rem;color:#4b555c}
++body.embedded .atualizado{margin:.1rem .45rem .3rem;font-size:.66rem;line-height:1.28;color:#3f4a52;display:flex;flex-wrap:wrap;align-items:baseline;gap:.05rem .5rem}
++body.embedded .atualizado .resumo{font-weight:700;color:#23435a}
++body.embedded .atualizado .resumo b{color:#0b5c8f;font-variant-numeric:tabular-nums}
++body.embedded .atualizado .resumo .custo{color:#1b5e20;font-variant-numeric:tabular-nums}
++body.embedded .atualizado .explica{font-size:.58rem;font-weight:400;color:#5b666e}
+ body.embedded .channel-tabs{display:none}
+ body.embedded .channel-tabs button{min-height:1.7rem;font-size:.68rem;padding:.15rem .9rem;border:1px solid #b8cfe0;border-radius:16px;background:#fff;color:#0b5c8f;box-shadow:none}
+ body.embedded .channel-tabs button[aria-pressed="true"]{background:#0070b8;color:#fff;border-color:#0070b8}
+@@ -518,8 +527,10 @@
+  const d=await r.json();
+  periodoAtual=Number(d.periodo_dias||periodoAtual);
+  periodoLabel=String(d.periodo_label||periodoLabel);
+- document.getElementById('atualizado').textContent=
+-  '4 canais (WhatsApp 1 a 3 + Coletor) · '+periodoLabel+' · custos API Oficial (serviço R$ 0,035/msg; 1.000 grátis/mês) · '+d.atualizado;
++ const tot=d.totais||{};
++ document.getElementById('atualizado').innerHTML=
++  '<span class="resumo">'+esc(periodoLabel)+' · Total dos 4 canais: <b>'+fmt(tot.total_periodo||0)+' mensagens</b> · Valor estimado para usar a API Oficial do WhatsApp: <span class="custo">'+brl(tot.custo_estimado||0)+'</span></span>'+
++  '<span class="explica">Cálculo: mensagens de serviço (respostas em até 24h após o cliente escrever), 1.000 grátis/mês por número, R$ 0,035 por mensagem excedente; mensagens recebidas do cliente são gratuitas. Atualizado em '+esc(d.atualizado||'')+'.</span>';
+  document.getElementById('phones').innerHTML=d.canais.map((c,i)=>{
+   const cls=corpus[i]?.classe||'';
+   const baloes=c.slot===4
