@@ -1,7 +1,7 @@
 # RAIO X DO SISTEMA — Atual Peças (`atual-pecas-basic`)
 
 **Data do retrato:** 02/01/2027 (horário de Brasília)  
-**Versão do repositório:** 1.5.2 (documentação gerada sobre a produção 1.5.1; ver `VERSION`)  
+**Versão do repositório:** 1.5.3 (documentação gerada sobre a produção 1.5.1, com snapshot do painel atualizado pelas correções 1.5.1–1.5.3; ver `VERSION`)  
 **Escopo:** stack de produção `atual-pecas-basic` no servidor `wyse1` (`192.168.0.152`), incluindo painel operacional, portal administrativo, ingress, banco, Redis, bot-api, WAHA/GOWS, filtros, coletor de impressão, rotinas do host e integrações.
 
 > **Objetivo deste documento:** permitir entender o sistema ponta a ponta e reconstruí-lo em caso de perda total ou parcial (servidor, container, imagem, banco, WAHA, segredos ou coletor Windows).  

@@ -25,7 +25,7 @@
       if (button) {
         applyVisualTheme(button.dataset.theme, true);
         const frame = document.querySelector?.('.management-channel-card iframe');
-        if (frame?.tagName === 'IFRAME') frame.src = `/painel-operacional/whatsapp-canais?theme=${button.dataset.theme}`;
+        if (frame?.tagName === 'IFRAME') frame.src = `/painel-operacional/whatsapp-canais?theme=${button.dataset.theme}&rev=20270102-iphones-860`;
       }
     });
   }
@@ -171,7 +171,7 @@
         const options = pages.map(([key, label]) => `<option value="${key}" ${service === key ? 'selected' : ''}>${label}</option>`).join('');
         const picker = `<div class="fiori-service-picker"><label class="fiori-field-label">Selecione<select class="fiori-select" data-automatic-service aria-label="Selecione a função do atendimento" onchange="openAutomaticService(this.value)">${options}</select></label></div>`;
         let body;
-        if (service === 'channels') body = '<div class="shell"><section class="card management-channel-card"><iframe title="Gerenciadores WhatsApp" onload="syncChannelPeriod()" src="/painel-operacional/whatsapp-canais?theme=' + (document.body?.dataset.apTheme || 'rose') + '"></iframe></section></div>';
+        if (service === 'channels') body = '<div class="shell"><section class="card management-channel-card"><iframe title="Gerenciadores WhatsApp" onload="syncChannelPeriod()" src="/painel-operacional/whatsapp-canais?theme=' + (document.body?.dataset.apTheme || 'rose') + '&rev=20270102-iphones-860"></iframe></section></div>';
         else if (service === 'categories') body = await window.renderBotCategories();
         else if (service === 'console') body = window.renderBotConsole();
         else body = await views[service]();

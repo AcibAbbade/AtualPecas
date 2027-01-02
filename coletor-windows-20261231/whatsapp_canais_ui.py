@@ -338,7 +338,7 @@ section.fallback input{border:1px solid #92969a;border-radius:4px;padding:5px 8p
 
 /* ==== 4 aparelhos iPhone integrados à página (modo embutido) ==== */
 body.embedded{background:transparent!important}
-body.embedded .channel-panel[data-channel-panel="channels"]{container-type:inline-size;background:transparent!important}
+body.embedded .channel-panel[data-channel-panel="channels"]{container-type:inline-size;background:transparent!important;width:100%;max-width:860px;margin-inline:auto}
 body.embedded .wrap{
   grid-template-columns:repeat(4,minmax(0,1fr));
   gap:1.5cqw;
@@ -691,4 +691,4 @@ def foto_whatsapp(session: str = ""):
 
 @router.get("/whatsapp-canais")
 def pagina():
-    return HTMLResponse(HTML)
+    return HTMLResponse(HTML, headers={"Cache-Control": "no-store"})

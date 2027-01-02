@@ -1,0 +1,48 @@
+--- a/whatsapp_canais_ui.py
++++ b/whatsapp_canais_ui.py
+@@ -338,7 +338,7 @@
+ 
+ /* ==== 4 aparelhos iPhone integrados à página (modo embutido) ==== */
+ body.embedded{background:transparent!important}
+-body.embedded .channel-panel[data-channel-panel="channels"]{container-type:inline-size;background:transparent!important}
++body.embedded .channel-panel[data-channel-panel="channels"]{container-type:inline-size;background:transparent!important;width:100%;max-width:860px;margin-inline:auto}
+ body.embedded .wrap{
+   grid-template-columns:repeat(4,minmax(0,1fr));
+   gap:1.5cqw;
+@@ -691,4 +691,4 @@
+ 
+ @router.get("/whatsapp-canais")
+ def pagina():
+-    return HTMLResponse(HTML)
++    return HTMLResponse(HTML, headers={"Cache-Control": "no-store"})
+--- a/static/management-panel.js
++++ b/static/management-panel.js
+@@ -25,7 +25,7 @@
+       if (button) {
+         applyVisualTheme(button.dataset.theme, true);
+         const frame = document.querySelector?.('.management-channel-card iframe');
+-        if (frame?.tagName === 'IFRAME') frame.src = `/painel-operacional/whatsapp-canais?theme=${button.dataset.theme}`;
++        if (frame?.tagName === 'IFRAME') frame.src = `/painel-operacional/whatsapp-canais?theme=${button.dataset.theme}&rev=20270102-iphones-860`;
+       }
+     });
+   }
+@@ -171,7 +171,7 @@
+         const options = pages.map(([key, label]) => `<option value="${key}" ${service === key ? 'selected' : ''}>${label}</option>`).join('');
+         const picker = `<div class="fiori-service-picker"><label class="fiori-field-label">Selecione<select class="fiori-select" data-automatic-service aria-label="Selecione a função do atendimento" onchange="openAutomaticService(this.value)">${options}</select></label></div>`;
+         let body;
+-        if (service === 'channels') body = '<div class="shell"><section class="card management-channel-card"><iframe title="Gerenciadores WhatsApp" onload="syncChannelPeriod()" src="/painel-operacional/whatsapp-canais?theme=' + (document.body?.dataset.apTheme || 'rose') + '"></iframe></section></div>';
++        if (service === 'channels') body = '<div class="shell"><section class="card management-channel-card"><iframe title="Gerenciadores WhatsApp" onload="syncChannelPeriod()" src="/painel-operacional/whatsapp-canais?theme=' + (document.body?.dataset.apTheme || 'rose') + '&rev=20270102-iphones-860"></iframe></section></div>';
+         else if (service === 'categories') body = await window.renderBotCategories();
+         else if (service === 'console') body = window.renderBotConsole();
+         else body = await views[service]();
+--- a/static/index.html
++++ b/static/index.html
+@@ -403,7 +403,7 @@
+   <script src="/static/catalog-sales-facets-ui.js?rev=facet-visibility-20261108-v1"></script>
+   <script src="/static/workflow-panels.js?rev=menu-chat-bot-v1"></script>
+   <script src="/static/access-admin.js?rev=20270102-pelicula-padrao"></script>
+-  <script src="/static/management-panel.js?rev=fiori-automatico-20270101-v7"></script>
++  <script src="/static/management-panel.js?rev=20270102-iphones-860"></script>
+   <script src="/static/customer-credits.js?rev=20261207-cupom-v2"></script>
+   
+   <script src="/static/auth.js?rev=menu-chat-bot-v1"></script>

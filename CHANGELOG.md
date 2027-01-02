@@ -3,6 +3,13 @@
 Formato inspirado em Keep a Changelog e Versionamento Semântico (SemVer).
 Escopo deste changelog: painel operacional (`atual-pecas-basic`), atendimento automático (Canais WhatsApp/WA4) e coletor de impressão.
 
+## [1.5.3] - 2027-01-02
+
+### Fixed
+- **Canais WhatsApp — tamanho dos 4 iPhones em monitores largos:** o painel embutido de canais agora tem `max-width: 860px` centralizado (`margin-inline: auto`), contendo o crescimento dos `cqw` internos. Em 1600 px de largura forçada o painel permanece em 860 px e cada iPhone em ~192 × 395 px (antes cresceria para ~370–430 px de largura e poderia passar de 760 px de altura). Em 1116×934 os aparelhos ficam em 193,2 × 397,2 px, sem rolagem/corte.
+- `/whatsapp-canais` com `Cache-Control: no-store`; iframe atualizado com `&rev=20270102-iphones-860`; `management-panel.js?rev=20270102-iphones-860` no `index.html`.
+- Documentação `CANAIS_WHATSAPP_IPHONE_20270101.md` (Revisão 29), patch `coletor-windows-20261231/canais_whatsapp_iphones_860_20270102.patch`, backup `/home/backups/atualpecas/canais-iphones-tamanho-20270102/` e snapshot de reconstrução atualizado.
+
 ## [1.5.2] - 2027-01-02
 
 ### Added

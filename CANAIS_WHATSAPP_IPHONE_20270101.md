@@ -243,3 +243,10 @@
 - Em iframe com altura ≤560px a margem superior fica compacta (`.15rem`) para manter a regra sem rolagem.
 - Verificado no navegador (1116×934): `phoneBottom=524`, `atTop=555`, `gap=31px`; `outerScrollables=0`, `innerScrollables=0`, `innerDoc=[714,714]`, sem clipping.
 - Patch: `coletor-windows-20261231/canais_whatsapp_espaco_resumo_20270102.patch`; backup `/home/backups/atualpecas/canais-espaco-resumo-20270102/`.
+
+## Revisão 29 — limita o tamanho dos 4 iPhones em monitores largos (02/01/2027)
+
+- **Causa:** no modo embutido, o painel de canais ocupava 100% da largura do iframe e todos os tamanhos internos usam `cqw` (container query). Em monitores largos (ex.: 1600–1920 px), cada iPhone crescia proporcionalmente até ~370–430 px de largura e ~760–880 px de altura, parecendo “extremamente grande” em relação à validação original (iframe ~854 px).
+- **Correção:** `body.embedded .channel-panel[data-channel-panel="channels"]` recebeu `width:100%; max-width:860px; margin-inline:auto`. O container de canais (e os `cqw` internos) agora tem largura máxima de **860 px**, centralizado; a linha de resumo continua centralizada abaixo dos 4 aparelhos. Em telas menores que 860 px nada muda (largura 100%).
+- **Cache:** `/whatsapp-canais` passou a responder `Cache-Control: no-store`; o iframe no `management-panel.js` recebeu `&rev=20270102-iphones-860` e o `index.html` atualizou `management-panel.js?rev=20270102-iphones-860`.
+- **Verificação no navegador (1116×934):** iframe 854 px, painel 854 px, cada iPhone **193,2 × 397,2 px**; largura forçada para 1600 px: painel limitado a **860 px** centralizado (margens de 370 px), cada iPhone **192,0 × 394,7 px**; `Cache-Control: no-store`; 4 aparelhos sem rolagem/corte. Backup: `/home/backups/atualpecas/canais-iphones-tamanho-20270102/`; patch: `coletor-windows-20261231/canais_whatsapp_iphones_860_20270102.patch`.
