@@ -130,3 +130,11 @@
 
 - Reduzida a saliência dos botões laterais: largura `0,55cqw` → `0,38cqw` (câmera `0,46` → `0,32`), deslocamento para fora `-0,72cqw` → `-0,46cqw` (câmera `-0,38`), borda e sombra menores — agora ficam quase rentes à lateral metálica.
 - Patch: `coletor-windows-20261231/canais_whatsapp_botoes_reduzidos_20270101.patch`; backup `/home/backups/atualpecas/canais-botoes-reduzidos-20270101/`.
+
+## Revisão 16 — cabeçalho sem redundância (01/01/2027)
+
+- Barra superior preta agora exibe apenas **“Configurações”** (antes “Configurações · Canais WhatsApp”).
+- Barra Fiori azul: **“ATUAL PEÇAS · Atendimento Automático”** (removido “Configurações ·” repetido).
+- Título da página: nome da função (ex.: **“Canais WhatsApp”** / “Painel e respostas”), sem repetição.
+- Ocultação de títulos internos repetidos ajustada para continuar funcionando com o novo título do topo.
+- Patch: `coletor-windows-20261231/canais_whatsapp_cabecalho_sem_redundancia_20270101.patch`; backup `/home/backups/atualpecas/canais-cabecalho-sem-redundancia-20270101/`.

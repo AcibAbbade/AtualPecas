@@ -1,0 +1,27 @@
+--- a/static/management-panel.js
++++ b/static/management-panel.js
+@@ -175,7 +175,7 @@
+         else if (service === 'categories') body = await window.renderBotCategories();
+         else if (service === 'console') body = window.renderBotConsole();
+         else body = await views[service]();
+-        page = '<div class="fiori-shellbar"><span class="fiori-logo">ATUAL PEÇAS</span><span class="fiori-title">Configurações · Atendimento Automático</span></div>'
++        page = '<div class="fiori-shellbar"><span class="fiori-logo">ATUAL PEÇAS</span><span class="fiori-title">Atendimento Automático</span></div>'
+           + '<div class="fiori-content">'
+           + '<h1 class="fiori-page-title">' + serviceLabel + '</h1>'
+           + '<p class="fiori-page-subtitle">Atendimento automático do WhatsApp.</p>'
+@@ -259,11 +259,13 @@
+       ? `Produtos e estoque · ${inventoryPurposes[workflowState.inventorySection] || workflowSections.inventory.find(([key]) => key === workflowState.inventorySection)?.[1] || 'Estoque'}`
+       : selected === 'records' ? (recordTab ? recordPurposes[recordTab] + (recordTab === 'catalog' && catalogLabel ? ' · ' + catalogLabel : '') : 'Cadastros de pessoas, empresas e produtos')
+       : selected === 'settings'
+-        ? 'Configurações · ' + (settingsTab === 'automatic' ? automaticPages().find(([key]) => key === service)?.[1] || 'Atendimento automático' : settingsTabs().find(([key]) => key === settingsTab)?.[1] || 'Geral')
++        ? (settingsTab === 'automatic' ? 'Configurações' : 'Configurações · ' + (settingsTabs().find(([key]) => key === settingsTab)?.[1] || 'Geral'))
+         : selected === 'finance'
+           ? 'Financeiro e estatísticas'
+           : sections.find(([key]) => key === selected)?.[1] || 'Gestão';
+-    const currentTitle = title?.textContent?.split(' · ').at(-1)?.trim();
++    const currentTitle = selected === 'settings' && settingsTab === 'automatic'
++      ? (automaticPages().find(([key]) => key === service)?.[1] || '')
++      : title?.textContent?.split(' · ').at(-1)?.trim();
+     document.querySelectorAll?.('.management-screen .shell h2, .records-workspace .supplier-page h2, .automatic-fiori-launchpad .fiori-content h2').forEach(heading => {
+       heading.classList.toggle('management-repeated-heading', heading.textContent.trim() === currentTitle);
+     });
