@@ -1,0 +1,233 @@
+# Blueprint de reconstrução da stack atual-pecas-basic (estado de 02/01/2027).
+# NÃO contém segredos: copie env/*.example para env/*.env, crie ./secrets/ e
+# revise os caminhos antes de executar. Veja RAIO_X_SISTEMA_ATUAL_PECAS_20270102.md
+# e reconstrucao/20270102/README.md.
+name: atual-pecas-basic
+
+x-restart: &restart unless-stopped
+
+services:
+  bd:
+    image: postgres:16.15
+    container_name: atual-pecas-basic-bd-1
+    restart: *restart
+    environment:
+      POSTGRES_DB: atual_pecas_bd
+      POSTGRES_USER: painel
+      POSTGRES_PASSWORD_FILE: /run/secrets/bd_postgres_password
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - bd_data:/var/lib/postgresql/data
+      - ./secrets/postgres_password:/run/secrets/bd_postgres_password:ro
+    networks:
+      recovery:
+        aliases: [bd]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U painel -d atual_pecas_bd"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7.4.11
+    container_name: atual-pecas-basic-redis-1
+    restart: *restart
+    volumes:
+      - atual_basic_redis:/data
+    networks:
+      recovery:
+        aliases: [redis, atual-basic-redis, atual-pecas-basic-redis-1]
+
+  waha-canais:
+    image: devlikeapro/waha@sha256:2fc1787ddbd343ed2e7d59482846d1b22aa5ca134e29aa8d42d0e88c54e24779
+    container_name: atual-waha-webjs-canais
+    restart: *restart
+    env_file: env/waha.env
+    volumes:
+      - waha_sessions:/app/.sessions
+    networks:
+      default:
+        aliases: [waha-canais, waha-contingencia-03]
+      recovery:
+        aliases: [waha-canais, waha-contingencia-03, atual-waha-contingencia-03]
+
+  painel:
+    build:
+      context: .
+      dockerfile: Dockerfile.painel
+    image: atualpecas-painel:reconstrucao-20270102
+    container_name: atual-pecas-basic-panel-primary-1
+    restart: *restart
+    env_file: env/painel.env
+    depends_on:
+      bd:
+        condition: service_healthy
+    volumes:
+      - ./secrets/postgres_password:/run/secrets/db-password:ro
+      - ./secrets/panel-proxy-hmac:/run/secrets/panel-proxy-hmac:ro
+      - ./secrets/bot-console-preview-token:/run/secrets/bot_console_preview_token:ro
+      - ./secrets/bot-catalog-api-token:/run/secrets/bot-catalog-api-token:ro
+      - ./secrets/waha-photo-access.json:/run/secrets/waha-photo-access.json:ro
+      # Produção usa /home/master/recovery-atualpecas-20261105/contacts-collection;
+      # ajuste CONTACT_COLLECTION_DIR / SYSTEM_STORAGE_DIR no .env se necessário.
+      - ${CONTACT_COLLECTION_DIR:-./config/contact-collection}:/app/contact-collection:ro
+      - ${SYSTEM_STORAGE_DIR:-./runtime/system-storage}:/app/system-storage:ro
+    networks:
+      recovery:
+        aliases: [panel-primary]
+
+  bot-api:
+    build:
+      context: .
+      dockerfile: Dockerfile.bot-api
+    image: atual-bot-api:reconstrucao-20270102
+    container_name: atual-pecas-basic-bot-api-1
+    restart: *restart
+    env_file: env/bot-api.env
+    depends_on:
+      bd:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      waha-canais:
+        condition: service_started
+    volumes:
+      - ./secrets/postgres_password:/run/secrets/db-password:ro
+      - ./secrets/bot-console-preview-token:/run/secrets/bot_console_preview_token:ro
+      - ./secrets/bot-catalog-api-token:/run/secrets/atual_catalog_token:ro
+      # Arquivos privados que no host original ficam no volume atual_basic_api.
+      - ./secrets/ops_identity_config.json:/app/.ops_identity_config.json:ro
+      - ./secrets/atual_waha_api_key:/app/.atual_waha_api_key:ro
+    networks:
+      recovery:
+        aliases: [bot-api]
+
+  admin-primary:
+    build:
+      context: .
+      dockerfile: Dockerfile.admin
+    image: atualpecas-admin:reconstrucao-20270102
+    container_name: atual-pecas-basic-admin-primary-1
+    restart: *restart
+    env_file: env/admin.env
+    depends_on:
+      painel:
+        condition: service_started
+      bd:
+        condition: service_healthy
+      waha-canais:
+        condition: service_started
+    volumes:
+      - admin_cards_data:/data
+      - ./secrets/panel-proxy-hmac:/run/secrets/panel-proxy-hmac:ro
+      - ./secrets/atual-waha-lab.env:/run/secrets/atual-waha-lab.env:ro
+    networks:
+      recovery:
+        aliases: [admin-primary]
+
+  ingress-primary:
+    image: nginx:1.31.8
+    container_name: atual-pecas-basic-ingress-primary-1
+    restart: *restart
+    depends_on:
+      - admin-primary
+    ports:
+      - "127.0.0.1:8089:8080"
+      - "127.0.0.1:18089:8080"
+      - "192.168.0.152:8089:8080"
+    volumes:
+      - ./config/ingress-primary.conf:/etc/nginx/nginx.conf:ro
+    networks:
+      default: {}
+      recovery:
+        aliases: [ingress-primary]
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: atual-pecas-basic-cloudflared-1
+    restart: *restart
+    network_mode: host
+    command:
+      - --no-autoupdate
+      - tunnel
+      - --metrics
+      - 127.0.0.1:20246
+      - run
+      - --token-file
+      - /etc/cloudflared/atual-cloudhoster.token
+    volumes:
+      - ./secrets/atual-cloudhoster.token:/etc/cloudflared/atual-cloudhoster.token:ro
+
+  bot-router:
+    image: haproxy:3.2
+    container_name: atual-pecas-basic-bot-router-1
+    restart: *restart
+    environment:
+      CANDIDATE_API_HOST: bot-api
+    ports:
+      - "127.0.0.1:8201:8000"
+    volumes:
+      - ./config/bot-router.final.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    depends_on:
+      - bot-api
+    networks:
+      default:
+        aliases: [atual-basic-api, bot-router]
+      recovery:
+        aliases: [atual-basic-api, bot-router]
+
+  filtro-eventos-03:
+    build:
+      context: .
+      dockerfile: Dockerfile.filtro-eventos-03
+    image: atual-linha3-filter:reconstrucao-20270102
+    container_name: atual-filtro-eventos-03
+    restart: *restart
+    env_file: env/filtro-eventos-03.env
+    ports:
+      - "8095:8095"
+    networks:
+      recovery: {}
+
+  filtro-eventos-corte:
+    build:
+      context: .
+      dockerfile: Dockerfile.filtro-eventos-corte
+    image: atual-filtro-eventos:reconstrucao-20270102
+    container_name: atual-pecas-basic-filtro-eventos-corte-1
+    restart: *restart
+    env_file: env/filtro-eventos-corte.env
+    networks:
+      recovery:
+        aliases: [filtro-eventos-corte, atual-filtro-eventos]
+
+  log-exporter:
+    image: atual-bot-api:reconstrucao-20270102
+    container_name: atual-pecas-basic-log-exporter-1
+    restart: *restart
+    depends_on:
+      - bot-api
+    entrypoint: ["python3"]
+    command: ["/export/export_logs.py"]
+    env_file: env/log-exporter.env
+    volumes:
+      - ./config/export_logs.py:/export/export_logs.py:ro
+      - ${LOG_EXPORT_DIR:-./runtime/logs-export}:/logs
+    networks:
+      recovery: {}
+
+networks:
+  default:
+    name: atual-pecas-basic_default
+  recovery:
+    name: atual-pecas-basic_recovery
+
+volumes:
+  bd_data:
+    name: atual-pecas-basic_bd_data
+  atual_basic_redis:
+    name: atual-pecas-basic_atual_basic_redis
+  waha_sessions:
+    name: atual-waha-webjs-canais-gows
+  admin_cards_data:
+    name: atual-pecas-basic_admin_cards_data

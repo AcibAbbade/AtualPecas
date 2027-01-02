@@ -1,0 +1,10 @@
+[Unit]
+Description=Atual Peças: coleta periódica de contatos
+[Timer]
+OnBootSec=60s
+OnActiveSec=20s
+OnUnitActiveSec=5min
+AccuracySec=15s
+Persistent=true
+[Install]
+WantedBy=timers.target

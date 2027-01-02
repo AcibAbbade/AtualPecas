@@ -3,6 +3,16 @@
 Formato inspirado em Keep a Changelog e Versionamento Semântico (SemVer).
 Escopo deste changelog: painel operacional (`atual-pecas-basic`), atendimento automático (Canais WhatsApp/WA4) e coletor de impressão.
 
+## [1.5.2] - 2027-01-02
+
+### Added
+- **Raio X completo do sistema e runbook de reconstrução:** `RAIO_X_SISTEMA_ATUAL_PECAS_20270102.md` (arquitetura, containers, integrações, autenticação/segredos, banco, fluxos, diagnóstico, matriz de desastres e passo a passo de reconstrução) e `RAIO_X_INVENTARIO_TECNICO_20270102.md` (inventário detalhado de containers, redes, mounts, variáveis, endpoints, banco, estáticos, timers e backups).
+- **Bundle versionado de reconstrução em `reconstrucao/20270102/`:** snapshot de código do painel/bot-api/admin/filtros (sem segredos/PII), schema-only do banco `atual_pecas_bd`, inventário de containers/endpoints/tabelas/estáticos, configs de ingress/HAProxy/exportador/systemd, Dockerfiles, compose blueprint, exemplos de env, scripts de backup completo e verificação de saúde, com `MANIFEST_SHA256` próprio.
+- Diagnóstico de lacunas operacionais no GitHub: cron de backup apontando para containers antigos, timers de backup de contatos/métricas falhando, ausência de backup automático do volume WAHA e necessidade de backup off-site de segredos/dados.
+
+### Changed
+- Documentação mestre do projeto (`INDICE_DOCUMENTOS.md`) atualizada com os novos documentos e bundle; `VERSION` 1.5.2 (documentação sobre produção 1.5.1).
+
 ## [1.5.1] - 2027-01-02
 
 ### Fixed

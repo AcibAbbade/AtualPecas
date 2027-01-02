@@ -1,0 +1,11 @@
+[Unit]
+Description=Atual Peças: backup privado da base de WhatsApp
+[Service]
+Type=oneshot
+User=master
+Group=master
+UMask=0077
+Nice=10
+NoNewPrivileges=true
+TimeoutStartSec=420
+ExecStart=/usr/bin/python3 /home/master/recovery-atualpecas-20261105/contacts-collection/backup_whatsapp_database_v2.py

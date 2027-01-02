@@ -1,0 +1,1041 @@
+[
+  {
+    "name": "atual-pecas-basic-panel-primary-1",
+    "status": "running",
+    "health": null,
+    "restart_policy": "unless-stopped",
+    "image": "atualpecas-painel:wa4-fila-2cae790",
+    "image_id": "sha256:bcd49f98f173ce3b4edf86f04c0570c8c16d5a840950004efbd7bd384a91a95f",
+    "command": [
+      "python",
+      "-m",
+      "uvicorn",
+      "app.main:app",
+      "--host",
+      "0.0.0.0",
+      "--port",
+      "8080",
+      "--no-access-log"
+    ],
+    "entrypoint": null,
+    "env_keys": [
+      "APP_NAME",
+      "ATUAL_BOT_SCREEN_DATASET_SHA256",
+      "BOT_CATALOG_API_TOKEN_FILE",
+      "BOT_CATALOG_LEGACY_GET_COMPAT",
+      "BOT_CATALOG_LIVE_CUTOVER",
+      "BOT_CONSOLE_PREVIEW_TOKEN_FILE",
+      "BOT_CONSOLE_PREVIEW_URL",
+      "DATABASE_HOST",
+      "DATABASE_NAME",
+      "DATABASE_PASSWORD_FILE",
+      "DATABASE_PORT",
+      "DATABASE_USER",
+      "GOOGLE_SERVICE_ACCOUNT_FILE",
+      "GOOGLE_SYNC_INTERVAL_MINUTES",
+      "GPG_KEY",
+      "LANG",
+      "OPERATIONAL_CATALOG_DSN",
+      "OPERATIONAL_CATALOG_DSN_FILE",
+      "PANEL_BACKGROUND_TASKS",
+      "PANEL_PROXY_HMAC_FILE",
+      "PATH",
+      "PYTHONDONTWRITEBYTECODE",
+      "PYTHONUNBUFFERED",
+      "PYTHON_SHA256",
+      "PYTHON_VERSION",
+      "WA4_FUTURE_STARTS",
+      "WA4_ORDERS_ONLY",
+      "WA4_RECEIVE_ONLY",
+      "WA4_TEST_SENDERS"
+    ],
+    "ports": {},
+    "networks": {
+      "atual-pecas-basic_recovery": {
+        "aliases": [
+          "panel-primary"
+        ],
+        "ip": "172.18.0.5",
+        "gateway": ""
+      }
+    },
+    "mounts": [
+      {
+        "type": "bind",
+        "source": "/home/master/recovery-atualpecas-20261105/private-release/bot-catalog-api-token",
+        "destination": "/run/secrets/bot-catalog-api-token",
+        "rw": false
+      },
+      {
+        "type": "bind",
+        "source": "/home/master/projetos/AtualPecas/stack/secrets/waha-photo-access.json",
+        "destination": "/run/secrets/waha-photo-access.json",
+        "rw": false
+      },
+      {
+        "type": "bind",
+        "source": "/home/master/recovery-atualpecas-20261105/contacts-collection",
+        "destination": "/app/contact-collection",
+        "rw": false
+      },
+      {
+        "type": "bind",
+        "source": "/home/master/recovery-atualpecas-20261105/sobre-metrics",
+        "destination": "/app/system-storage",
+        "rw": false
+      },
+      {
+        "type": "bind",
+        "source": "/home/master/projetos/AtualPecas/stack/bd/secrets/postgres_password",
+        "destination": "/run/secrets/db-password",
+        "rw": false
+      },
+      {
+        "type": "bind",
+        "source": "/home/master/projetos/AtualPecas/stack/secrets/panel-proxy-hmac",
+        "destination": "/run/secrets/panel-proxy-hmac",
+        "rw": false
+      },
+      {
+        "type": "bind",
+        "source": "/home/master/projetos/AtualPecas/stack/secrets/bot_console_preview_token",
+        "destination": "/run/secrets/bot_console_preview_token",
+        "rw": false
+      }
+    ],
+    "compose_project": null,
+    "compose_service": null,
+    "compose_workdir": null,
+    "compose_config_files": []
+  },
+  {
+    "name": "atual-pecas-basic-bd-1",
+    "status": "running",
+    "health": "healthy",
+    "restart_policy": "unless-stopped",
+    "image": "sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685",
+    "image_id": "sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685",
+    "command": [
+      "postgres"
+    ],
+    "entrypoint": [
+      "docker-entrypoint.sh"
+    ],
+    "env_keys": [
+      "DOCKER_PG_LLVM_DEPS",
+      "GOSU_VERSION",
+      "LANG",
+      "PATH",
+      "PGDATA",
+      "PG_MAJOR",
+      "PG_SHA256",
+      "PG_VERSION",
+      "POSTGRES_DB",
+      "POSTGRES_PASSWORD_FILE",
+      "POSTGRES_USER"
+    ],
+    "ports": {},
+    "networks": {
+      "atual-pecas-basic_recovery": {
+        "aliases": [
+          "atual-pecas-basic-bd-1",
+          "bd",
+          "bd"
+        ],
+        "ip": "172.18.0.4",
+        "gateway": ""
+      }
+    },
+    "mounts": [
+      {
+        "type": "volume",
+        "source": "/var/lib/docker/volumes/atual-pecas-basic_bd_data/_data",
+        "destination": "/var/lib/postgresql/data",
+        "rw": true
+      },
+      {
+        "type": "bind",
+        "source": "/home/master/projetos/AtualPecas/stack/bd/secrets/postgres_password",
+        "destination": "/run/secrets/bd_postgres_password",
+        "rw": false
+      }
+    ],
+    "compose_project": "atual-pecas-basic",
+    "compose_service": "bd",
+    "compose_workdir": "/home/master/recovery-atualpecas-20261105",
+    "compose_config_files": [
+      "/home/master/recovery-atualpecas-20261105/compose.recovery.json"
+    ]
+  },
+  {
+    "name": "atual-pecas-basic-bot-api-1",
+    "status": "running",
+    "health": "healthy",
+    "restart_policy": "unless-stopped",
+    "image": "atual-bot-api-simple-query-rollback:20261117",
+    "image_id": "sha256:8d414c67be213769843b4fb75f97be43311c2be7b6fefdc71cf4bd15bf2d82c3",
+    "command": [
+      "python",
+      "-m",
+      "uvicorn",
+      "main:app",
+      "--host",
+      "0.0.0.0",
+      "--port",
+      "8000",
+      "--no-access-log"
+    ],
+    "entrypoint": [],
+    "env_keys": [
+      "ATUAL_AFTER_HOURS_ALLOWLIST",
+      "ATUAL_CATALOG_TEXT_PREWARM",
+      "ATUAL_LINHA1_GOWS_ENABLED",
+      "ATUAL_LINHA2_GOWS_ENABLED",
+      "ATUAL_LINHA3_GOWS_ENABLED",
+      "ATUAL_LINHA3_GOWS_KEY",
+      "ATUAL_LINHA3_GOWS_URL",
+      "ATUAL_PANEL_DATABASE_API_URL",
+      "BOT_CATALOG_API_TOKEN_FILE",
+      "BOT_CONSOLE_PREVIEW_TOKEN_FILE",
+      "DATABASE_URL",
+      "GPG_KEY",
+      "LANG",
+      "PATH",
+      "PYTHONDONTWRITEBYTECODE",
+      "PYTHONUNBUFFERED",
+      "PYTHON_SHA256",
+      "PYTHON_VERSION",
+      "REDIS_HOST",
+      "REDIS_PORT",
+      "WAHA_API_KEY",
+      "WAHA_SESSION_URLS_JSON",
+      "WAHA_URL"
+    ],
+    "ports": {},
+    "networks": {
+      "atual-pecas-basic_recovery": {
+        "aliases": [
+          "atual-pecas-basic-bot-api-1",
+          "bot-api",
+          "bot-api"
+        ],
+        "ip": "172.18.0.3",
+        "gateway": ""
+      }
+    },
+    "mounts": [
+      {
+        "type": "bind",
+        "source": "/home/master/atual-pecas-separa-context-fix-20261122-v2/modules/atual_separacao.py",
+        "destination": "/app/modules/atual_separacao.py",
+        "rw": false
+      },
+      {
+        "type": "bind",
+        "source": "/home/master/atual-screen-authority-20261119T1905Z-v5/atual_dialogo_humano.py",
+        "destination": "/app/modules/atual_dialogo_humano.py",
+        "rw": false
+      },
+      {
+        "type": "bind",
+        "source": "/home/master/atual-pecas-bot-runtime-20261121T1704Z/modules/pecas_taxonomia.py",
+        "destination": "/app/modules/pecas_taxonomia.py",
+        "rw": false
+      },
+      {
+        "type": "bind",
+        "source": "/home/master/projetos/AtualPecas/stack/secrets/bot-console-preview-token",
+        "destination": "/run/secrets/bot_console_preview_token",
+        "rw": false
+      },
+      {
+        "type": "bind",
+        "source": "/home/master/runtime-releases/catalogo-6f85dca/modules/atual_consulta_catalogo_final.py",
+        "destination": "/app/modules/atual_consulta_catalogo_final.py",
+        "rw": false
+      },
+      {
+        "type": "bind",
+        "source": "/home/master/overlays/atual-pecas-bot-console-deploy-20261125-v4/release/runtime/modules/bot_console_preview.py",
+        "destination": "/app/modules/bot_console_preview.py",
+        "rw": false
+      },
+      {
+        "type": "bind",
+        "source": "/home/master/runtime-releases/tem-sjc-20261213/candidate/fallback_sjc.py",
+        "destination": "/app/modules/fallback_sjc.py",
+        "rw": false
+      },
+      {
+        "type": "bind",
+        "source": "/home/master/projetos/AtualPecas/stack/secrets/bot-db-password",
+        "destination": "/run/secrets/db-password",
+        "rw": false
+      },
+      {
+        "type": "bind",
+        "source": "/home/master/overlays/atual-pecas-bot-query-correctness-20261125-v1/release/atual_saudacao_guard.py",
+        "destination": "/app/modules/atual_saudacao_guard.py",
+        "rw": false
+      },
+      {
+        "type": "bind",
+        "source": "/home/master/runtime-releases/tem-sjc-20261213/candidate/ops_help.py",
+        "destination": "/app/modules/ops_help.py",
+        "rw": false
+      },
+      {
+        "type": "bind",
+        "source": "/home/master/runtime-releases/catalogo-6f85dca/core_bot/modelos.py",
+        "destination": "/app/core_bot/modelos.py",
+        "rw": false
+      },
+      {
+        "type": "bind",
+        "source": "/home/master/projetos/AtualPecas/stack/runtime-releases/atual-pecas-bot-conversational-ack-20261126-v1/release/runtime_guard.py",
+        "destination": "/app/modules/runtime_guard.py",
+        "rw": false
+      },
+      {
+        "type": "bind",
+        "source": "/home/master/overlays/atual-pecas-bot-console-deploy-20261125-v4/release/runtime/modules/bot_console_preview_context.py",
+        "destination": "/app/modules/bot_console_preview_context.py",
+        "rw": false
+      },
+      {
+        "type": "bind",
+        "source": "/home/master/recovery-atualpecas-20261105/private-release/bot-catalog-api-token",
+        "destination": "/run/secrets/atual_catalog_token",
+        "rw": false
+      },
+      {
+        "type": "bind",
+        "source": "/home/master/atual-pecas-bot-runtime-20261121T1704Z/modules/chatbot/runtime.py",
+        "destination": "/app/modules/chatbot/runtime.py",
+        "rw": false
+      },
+      {
+        "type": "volume",
+        "source": "/var/lib/docker/volumes/atual-pecas-basic_atual_basic_api/_data",
+        "destination": "/app/.atual_waha_api_key",
+        "rw": false
+      },
+      {
+        "type": "bind",
+        "source": "/home/master/atual-pecas-waha-session-routing-20261121/modules/waha_session_routing.py",
+        "destination": "/app/modules/waha_session_routing.py",
+        "rw": false
+      },
+      {
+        "type": "bind",
+        "source": "/home/master/runtime-releases/tem-sjc-20261213/candidate/ops_human_bridge.py",
+        "destination": "/app/modules/ops_human_bridge.py",
+        "rw": false
+      },
+      {
+        "type": "bind",
+        "source": "/home/master/atual-pecas-bot-contracts-20261121T1716Z/modules/respostas_produtos.py",
+        "destination": "/app/modules/respostas_produtos.py",
+        "rw": false
+      },
+      {
+        "type": "bind",
+        "source": "/home/master/runtime-releases/continuidade-20261213/candidate/modules/atual_resiliencia.py",
+        "destination": "/app/modules/atual_resiliencia.py",
+        "rw": false
+      },
+      {
+        "type": "bind",
+        "source": "/home/master/projetos/AtualPecas/stack/runtime-releases/atual-pecas-bot-exact-supplier-power-20261126-v1/release/core_bot/variantes.py",
+        "destination": "/app/core_bot/variantes.py",
+        "rw": false
+      },
+      {
+        "type": "bind",
+        "source": "/home/master/runtime-releases/tem-sjc-20261213/candidate/pending_human_runtime.py",
+        "destination": "/app/modules/pending_human_runtime.py",
+        "rw": false
+      },
+      {
+        "type": "volume",
+        "source": "/var/lib/docker/volumes/atual-pecas-basic_atual_basic_api/_data",
+        "destination": "/app/data",
+        "rw": false
+      },
+      {
+        "type": "bind",
+        "source": "/home/master/runtime-releases/tem-sjc-20261213/candidate/continuidade.py",
+        "destination": "/app/modules/continuidade.py",
+        "rw": false
+      },
+      {
+        "type": "bind",
+        "source": "/home/master/runtime-releases/tem-sjc-20261213/candidate/waha.py",
+        "destination": "/app/modules/waha.py",
+        "rw": false
+      },
+      {
+        "type": "bind",
+        "source": "/home/master/atual-pecas-bot-contracts-20261121T1716Z/modules/atendimento.py",
+        "destination": "/app/modules/atendimento.py",
+        "rw": false
+      },
+      {
+        "type": "bind",
+        "source": "/home/master/atual-pecas-bot-runtime-20261121T1704Z/modules/atual_estilo.py",
+        "destination": "/app/modules/atual_estilo.py",
+        "rw": false
+      },
+      {
+        "type": "bind",
+        "source": "/home/master/runtime-releases/wa4-bot-separa-20261207-v2/atual_config.py",
+        "destination": "/app/modules/atual_config.py",
+        "rw": false
+      },
+      {
+        "type": "volume",
+        "source": "/var/lib/docker/volumes/atual-pecas-basic_atual_basic_api/_data",
+        "destination": "/app/.ops_identity_config.json",
+        "rw": false
+      },
+      {
+        "type": "bind",
+        "source": "/home/master/overlays/atual-pecas-bot-query-correctness-20261125-v1/release/panel_db_catalog.py",
+        "destination": "/app/modules/panel_db_catalog.py",
+        "rw": false
+      },
+      {
+        "type": "bind",
+        "source": "/home/master/runtime-releases/tem-sjc-20261213/candidate/main.py",
+        "destination": "/app/main.py",
+        "rw": false
+      },
+      {
+        "type": "bind",
+        "source": "/home/master/overlays/atual-pecas-bot-query-correctness-20261125-v1/release/atual_saudacoes.py",
+        "destination": "/app/modules/atual_saudacoes.py",
+        "rw": false
+      },
+      {
+        "type": "bind",
+        "source": "/home/master/runtime-releases/continuidade-20261213/candidate/modules/saudacao_p0.py",
+        "destination": "/app/modules/saudacao_p0.py",
+        "rw": false
+      },
+      {
+        "type": "bind",
+        "source": "/home/master/runtime-releases/catalogo-6f85dca/modules/atual_catalogo_painel.py",
+        "destination": "/app/modules/atual_catalogo_painel.py",
+        "rw": false
+      },
+      {
+        "type": "bind",
+        "source": "/home/master/atual-pecas-bot-contracts-20261121T1716Z/modules/atual_pre_fluxo.py",
+        "destination": "/app/modules/atual_pre_fluxo.py",
+        "rw": false
+      },
+      {
+        "type": "bind",
+        "source": "/home/master/overlays/atual-pecas-bot-numeric-discovery-20261126-v1/release/atual_descoberta.py",
+        "destination": "/app/modules/atual_descoberta.py",
+        "rw": false
+      },
+      {
+        "type": "bind",
+        "source": "/home/master/atual-screen-authority-20261119T1905Z-v5/atual_modelo_textual.py",
+        "destination": "/app/modules/atual_modelo_textual.py",
+        "rw": false
+      },
+      {
+        "type": "bind",
+        "source": "/home/master/atual-pecas-bot-runtime-20261121T1704Z/modules/atual_classificacao.py",
+        "destination": "/app/modules/atual_classificacao.py",
+        "rw": false
+      }
+    ],
+    "compose_project": "atual-pecas-basic",
+    "compose_service": "bot-api",
+    "compose_workdir": "/home/master/recovery-atualpecas-20261105/release-simple-query-500-20261117",
+    "compose_config_files": [
+      "/home/master/recovery-atualpecas-20261105/release-simple-query-500-20261117/stack.runtime-exact-v2.baseline.private.json",
+      "/tmp/bot-api-exact-restore.json"
+    ]
+  },
+  {
+    "name": "atual-pecas-basic-admin-primary-1",
+    "status": "running",
+    "health": "healthy",
+    "restart_policy": "unless-stopped",
+    "image": "atualpecas-admin:wa4-869d864-1612-p1",
+    "image_id": "sha256:0b0b2f2de600c8683ea8c19fdece91b3b5b64e4dd87e4cccacb5ea1747e2bdf0",
+    "command": [
+      "python",
+      "-m",
+      "uvicorn",
+      "app:app",
+      "--host",
+      "0.0.0.0",
+      "--port",
+      "8080",
+      "--no-access-log"
+    ],
+    "entrypoint": [],
+    "env_keys": [
+      "ADMIN_PASSWORD_HASH",
+      "ADMIN_USERNAME",
+      "ATUAL_CURRENT_PROJECT",
+      "ATUAL_LINHA1_GOWS_ENABLED",
+      "ATUAL_LINHA2_GOWS_ENABLED",
+      "ATUAL_LINHA3_GOWS_ENABLED",
+      "ATUAL_LINHA3_GOWS_KEY",
+      "ATUAL_LINHA3_GOWS_URL",
+      "ATUAL_OPERATIONAL_PANEL_UPSTREAM",
+      "ATUAL_PUBLIC_URL",
+      "COMPANY_NAME",
+      "COOKIE_SECURE",
+      "GPG_KEY",
+      "LANG",
+      "OPS_DB_HOST",
+      "OPS_DB_NAME",
+      "OPS_DB_PASSWORD",
+      "OPS_DB_PORT",
+      "OPS_DB_USER",
+      "PATH",
+      "PDV_API_BASE_URL",
+      "PDV_INTERNAL_SECRET",
+      "PYTHONDONTWRITEBYTECODE",
+      "PYTHONUNBUFFERED",
+      "PYTHON_SHA256",
+      "PYTHON_VERSION",
+      "SESSION_SECRET",
+      "WAHA_API_KEY",
+      "WAHA_BASE_URL",
+      "WHATSAPP_LABELS",
+      "WHATSAPP_MANAGED_SLOTS",
+      "WHATSAPP_SLOTS"
+    ],
+    "ports": {},
+    "networks": {
+      "atual-pecas-basic_recovery": {
+        "aliases": [
+          "atual-pecas-basic-admin-primary-1",
+          "admin-primary",
+          "admin-primary"
+        ],
+        "ip": "172.18.0.7",
+        "gateway": ""
+      }
+    },
+    "mounts": [
+      {
+        "type": "bind",
+        "source": "/home/master/projetos/AtualPecas/stack/admin-cards-data",
+        "destination": "/data",
+        "rw": true
+      },
+      {
+        "type": "bind",
+        "source": "/home/master/projetos/AtualPecas/stack/secrets/panel-proxy-hmac",
+        "destination": "/run/secrets/panel-proxy-hmac",
+        "rw": false
+      },
+      {
+        "type": "bind",
+        "source": "/home/master/recovery-atualpecas-20261105/lab-private/admin.env",
+        "destination": "/run/secrets/atual-waha-lab.env",
+        "rw": false
+      }
+    ],
+    "compose_project": "atual-pecas-basic",
+    "compose_service": "admin-primary",
+    "compose_workdir": "/home/master/recovery-atualpecas-20261105/release-simple-query-500-20261117",
+    "compose_config_files": [
+      "/home/master/recovery-atualpecas-20261105/release-simple-query-500-20261117/stack.runtime-exact-v2.baseline.private.json",
+      "/home/master/recovery-atualpecas-20261105/release-simple-query-500-20261117/stack.release.private.json",
+      "/home/master/recovery-atualpecas-20261105/release-rotulo-frontal-20261117T183039Z/bot-frontal-only.override.json",
+      "/home/master/recovery-atualpecas-20261105/unification-config-20261119T031236Z/bot-api.override.json",
+      "/home/master/recovery-atualpecas-20261105/release-gestao-a12-20261119T035247Z/bot-api.override.json",
+      "/home/master/atual-pecas-attributes-20261119T054316Z/bot-api.override.json",
+      "/home/master/atual-pecas-samsung-fixes-20261119T125954Z/bot-api.override.json",
+      "/home/master/atual-screen-authority-20261119T1905Z/compose.override.json",
+      "/home/master/atual-screen-authority-20261119T1905Z-v2/compose.override.json",
+      "/home/master/atual-screen-authority-20261119T1905Z-v3/compose.override.json",
+      "/home/master/atual-screen-authority-20261119T1905Z-v4/compose.override.json",
+      "/home/master/atual-screen-authority-20261119T1905Z-v5/compose.override.json",
+      "/home/master/atual-pecas-bot-runtime-20261120/compose.override.json",
+      "/home/master/atual-pecas-battery-code-runtime-20261120/compose.battery-code-lookup.override.json",
+      "/home/master/atual-pecas-kg50-response-fix-20261121/compose.override.json",
+      "/home/master/atual-pecas-bot-runtime-20261121T1704Z/compose.override.json",
+      "/home/master/atual-pecas-bot-contracts-20261121T1716Z/compose.override.json",
+      "/home/master/atual-pecas-model-code-suffix-20261121T1755Z/compose.override.json",
+      "/home/master/atual-pecas-waha-session-routing-20261121/compose.override.json",
+      "/home/master/atual-pecas-separa-initial-20261121/compose.bot.override.json",
+      "/home/master/atual-pecas-separa-context-fix-20261122/compose.bot.override.json",
+      "/home/master/atual-pecas-separa-context-fix-20261122-v2/compose.bot.override.json",
+      "/home/master/overlays/atual-pecas-bot-core-sync-exact-20261125-v1/compose.overlay.json",
+      "/home/master/overlays/atual-pecas-bot-console-deploy-20261125-v4/compose.overlay.json",
+      "/home/master/overlays/atual-pecas-bot-query-correctness-20261125-v1/compose.overlay.json",
+      "/home/master/overlays/atual-pecas-bot-apple-device-family-20261126-v1/compose.overlay.json",
+      "/home/master/projetos/AtualPecas/stack/operations/gows-channel1-route-20261126/run-xejfv4ue/bot-api.json",
+      "/home/master/overlays/atual-pecas-bot-numeric-discovery-20261126-v1/compose.overlay.json",
+      "/home/master/overlays/atual-pecas-bot-numeric-context-20261126-v1/compose.overlay.json",
+      "/home/master/projetos/AtualPecas/stack/runtime-releases/atual-pecas-bot-conversational-ack-20261126-v1/compose.overlay.json",
+      "/home/master/projetos/AtualPecas/stack/operations/source-releases/bot-battery-code-quality-filter-20261126-v1/compose.overlay.json",
+      "/home/master/projetos/AtualPecas/stack/runtime-releases/atual-pecas-bot-technology-qualifier-20261126-v1/compose.overlay.json",
+      "/home/master/projetos/AtualPecas/stack/runtime-releases/atual-pecas-bot-console-separation-ack-20261126-v1/compose.overlay.json",
+      "/home/master/projetos/AtualPecas/stack/runtime-releases/atual-pecas-bot-battery-quality-dispatch-20261126-v1/compose.overlay.json",
+      "/home/master/projetos/AtualPecas/stack/runtime-releases/atual-pecas-bot-fresh-catalog-request-20261126-v1/compose.overlay.json",
+      "/home/master/projetos/AtualPecas/stack/runtime-releases/atual-pecas-bot-category-brand-code-20261126-v1/compose.overlay.json",
+      "/home/master/projetos/AtualPecas/stack/runtime-releases/atual-pecas-bot-negative-message-memo-20261126-v1/compose.overlay.json",
+      "/home/master/projetos/AtualPecas/stack/runtime-releases/atual-pecas-bot-exact-supplier-power-20261126-v1/compose.overlay.json",
+      "/home/master/projetos/AtualPecas/stack/runtime-releases/atual-pecas-admin-single-db-20261127-v1/compose.overlay.json",
+      "/home/master/projetos/AtualPecas/stack/runtime-releases/atual-pecas-admin-waha-url-20261127-v1/compose.overlay.json",
+      "/home/master/runtime-releases/atualpecas-repro-20261205/private/admin-paginacao/edicao.json",
+      "/home/master/runtime-releases/wa4-869d864-1612-proxy/compose.json"
+    ]
+  },
+  {
+    "name": "atual-pecas-basic-ingress-primary-1",
+    "status": "running",
+    "health": null,
+    "restart_policy": "unless-stopped",
+    "image": "2db7d28517d1",
+    "image_id": "sha256:2db7d28517d1fba17c2da3210395f7be11a11b419246ad0da2edf782af72f367",
+    "command": [
+      "nginx",
+      "-g",
+      "daemon off;"
+    ],
+    "entrypoint": [
+      "/docker-entrypoint.sh"
+    ],
+    "env_keys": [
+      "ACME_VERSION",
+      "DYNPKG_RELEASE",
+      "NGINX_VERSION",
+      "NJS_RELEASE",
+      "NJS_VERSION",
+      "PATH",
+      "PKG_RELEASE"
+    ],
+    "ports": {
+      "8080/tcp": [
+        {
+          "HostIp": "127.0.0.1",
+          "HostPort": "8089"
+        },
+        {
+          "HostIp": "127.0.0.1",
+          "HostPort": "18089"
+        },
+        {
+          "HostIp": "192.168.0.152",
+          "HostPort": "8089"
+        }
+      ]
+    },
+    "networks": {
+      "atual-pecas-basic_default": {
+        "aliases": [],
+        "ip": "172.19.0.2",
+        "gateway": "172.19.0.1"
+      },
+      "atual-pecas-basic_recovery": {
+        "aliases": [
+          "ingress-primary"
+        ],
+        "ip": "172.18.0.11",
+        "gateway": ""
+      }
+    },
+    "mounts": [
+      {
+        "type": "bind",
+        "source": "/home/master/recovery-atualpecas-20261105/ingress-primary.conf",
+        "destination": "/etc/nginx/nginx.conf",
+        "rw": false
+      }
+    ],
+    "compose_project": null,
+    "compose_service": null,
+    "compose_workdir": null,
+    "compose_config_files": []
+  },
+  {
+    "name": "atual-waha-webjs-canais",
+    "status": "running",
+    "health": null,
+    "restart_policy": "unless-stopped",
+    "image": "devlikeapro/waha:latest",
+    "image_id": "sha256:2fc1787ddbd343ed2e7d59482846d1b22aa5ca134e29aa8d42d0e88c54e24779",
+    "command": [
+      "/entrypoint.sh"
+    ],
+    "entrypoint": [
+      "/usr/bin/tini",
+      "--"
+    ],
+    "env_keys": [
+      "CHOKIDAR_INTERVAL",
+      "CHOKIDAR_USEPOLLING",
+      "GODEBUG",
+      "NODE_OPTIONS",
+      "NODE_VERSION",
+      "PATH",
+      "PUPPETEER_SKIP_DOWNLOAD",
+      "WAHA_API_KEY",
+      "WAHA_DASHBOARD_ENABLED",
+      "WAHA_EVENTS_DOWNLOAD_MEDIA",
+      "WAHA_GOWS_PATH",
+      "WAHA_GOWS_SOCKET",
+      "WAHA_SESSION_CONFIG_IGNORE_STATUS",
+      "WAHA_ZIPPER",
+      "WHATSAPP_DEFAULT_ENGINE",
+      "WHATSAPP_HOOK_EVENTS",
+      "YARN_VERSION"
+    ],
+    "ports": {},
+    "networks": {
+      "atual-pecas-basic_default": {
+        "aliases": [
+          "waha-canais",
+          "waha-contingencia-03"
+        ],
+        "ip": "172.19.0.3",
+        "gateway": "172.19.0.1"
+      },
+      "atual-pecas-basic_recovery": {
+        "aliases": [
+          "waha-canais",
+          "waha-contingencia-03",
+          "atual-waha-contingencia-03"
+        ],
+        "ip": "172.18.0.8",
+        "gateway": ""
+      }
+    },
+    "mounts": [
+      {
+        "type": "volume",
+        "source": "/var/lib/docker/volumes/atual-waha-webjs-canais-gows/_data",
+        "destination": "/app/.sessions",
+        "rw": true
+      }
+    ],
+    "compose_project": "atual-pecas-basic",
+    "compose_service": "waha-canais",
+    "compose_workdir": "/home/master/projetos/AtualPecas/stack/releases/atual-pecas-basic-definitivo-20261127",
+    "compose_config_files": [
+      "/home/master/projetos/AtualPecas/stack/releases/atual-pecas-basic-definitivo-20261127/compose.json"
+    ]
+  },
+  {
+    "name": "atual-pecas-basic-bot-router-1",
+    "status": "running",
+    "health": null,
+    "restart_policy": "unless-stopped",
+    "image": "sha256:5893840576071e6217cd52ebdcc14f454c6f7a631056fa6f4e0f40d3cac4215b",
+    "image_id": "sha256:5893840576071e6217cd52ebdcc14f454c6f7a631056fa6f4e0f40d3cac4215b",
+    "command": [
+      "haproxy",
+      "-f",
+      "/usr/local/etc/haproxy/haproxy.cfg"
+    ],
+    "entrypoint": [
+      "docker-entrypoint.sh"
+    ],
+    "env_keys": [
+      "CANDIDATE_API_HOST",
+      "HAPROXY_SHA256",
+      "HAPROXY_URL",
+      "HAPROXY_VERSION",
+      "PATH"
+    ],
+    "ports": {
+      "8000/tcp": [
+        {
+          "HostIp": "127.0.0.1",
+          "HostPort": "8201"
+        }
+      ]
+    },
+    "networks": {
+      "atual-pecas-basic_default": {
+        "aliases": [
+          "atual-basic-api",
+          "bot-router",
+          "atual-pecas-basic-bot-router-1"
+        ],
+        "ip": "172.19.0.4",
+        "gateway": "172.19.0.1"
+      },
+      "atual-pecas-basic_recovery": {
+        "aliases": [
+          "atual-basic-api",
+          "bot-router",
+          "atual-pecas-basic-bot-router-1"
+        ],
+        "ip": "172.18.0.6",
+        "gateway": ""
+      }
+    },
+    "mounts": [
+      {
+        "type": "bind",
+        "source": "/home/master/recovery-atualpecas-20261105/bot-router.final.cfg",
+        "destination": "/usr/local/etc/haproxy/haproxy.cfg",
+        "rw": false
+      }
+    ],
+    "compose_project": "atual-pecas-basic",
+    "compose_service": "bot-router",
+    "compose_workdir": "/home/master/recovery-atualpecas-20261105",
+    "compose_config_files": [
+      "/home/master/recovery-atualpecas-20261105/compose.recovery.json"
+    ]
+  },
+  {
+    "name": "atual-pecas-basic-filtro-eventos-corte-1",
+    "status": "running",
+    "health": null,
+    "restart_policy": "unless-stopped",
+    "image": "atualpecas/filtro-eventos:20261105",
+    "image_id": "sha256:7f203485fb0c08583e1a3b6f72b207c2d3d79296d7d40b44adb67ba56c4edc2b",
+    "command": [
+      "filtrar_eventos_antigos:app",
+      "--host",
+      "0.0.0.0",
+      "--port",
+      "8095",
+      "--no-access-log"
+    ],
+    "entrypoint": [
+      "python",
+      "-m",
+      "uvicorn"
+    ],
+    "env_keys": [
+      "GPG_KEY",
+      "LANG",
+      "PATH",
+      "PYTHONDONTWRITEBYTECODE",
+      "PYTHONUNBUFFERED",
+      "PYTHON_SHA256",
+      "PYTHON_VERSION",
+      "WAHA_CUTOFF_UNIX"
+    ],
+    "ports": {},
+    "networks": {
+      "atual-pecas-basic_recovery": {
+        "aliases": [
+          "atual-pecas-basic-filtro-eventos-corte-1",
+          "filtro-eventos-corte",
+          "atual-filtro-eventos"
+        ],
+        "ip": "172.18.0.10",
+        "gateway": ""
+      }
+    },
+    "mounts": [],
+    "compose_project": "atual-pecas-basic",
+    "compose_service": "filtro-eventos-corte",
+    "compose_workdir": "/home/master/recovery-atualpecas-20261105",
+    "compose_config_files": [
+      "/home/master/recovery-atualpecas-20261105/compose.recovery.json"
+    ]
+  },
+  {
+    "name": "atual-filtro-eventos-03",
+    "status": "running",
+    "health": null,
+    "restart_policy": "no",
+    "image": "atual-linha3-filter:production",
+    "image_id": "sha256:da2b7965e00f6b15c5c2bd32615add3480834e90e80c5092e21b6b48d3becb21",
+    "command": [
+      "python3",
+      "-m",
+      "uvicorn",
+      "filtrar_linha3:app",
+      "--host",
+      "0.0.0.0",
+      "--port",
+      "8095",
+      "--no-access-log"
+    ],
+    "entrypoint": null,
+    "env_keys": [
+      "GPG_KEY",
+      "LANG",
+      "PATH",
+      "PYTHONDONTWRITEBYTECODE",
+      "PYTHONUNBUFFERED",
+      "PYTHON_SHA256",
+      "PYTHON_VERSION",
+      "UPSTREAM",
+      "WAHA_CUTOFF_UNIX"
+    ],
+    "ports": {
+      "8095/tcp": [
+        {
+          "HostIp": "",
+          "HostPort": "8095"
+        }
+      ]
+    },
+    "networks": {
+      "atual-pecas-basic_recovery": {
+        "aliases": [],
+        "ip": "172.18.0.9",
+        "gateway": ""
+      }
+    },
+    "mounts": [],
+    "compose_project": null,
+    "compose_service": null,
+    "compose_workdir": null,
+    "compose_config_files": []
+  },
+  {
+    "name": "atual-pecas-basic-redis-1",
+    "status": "running",
+    "health": null,
+    "restart_policy": "unless-stopped",
+    "image": "sha256:ff02b58f971e7d7d156a1267e283fcbbeee91773b6aa36c49dac28ecfe28eadf",
+    "image_id": "sha256:ff02b58f971e7d7d156a1267e283fcbbeee91773b6aa36c49dac28ecfe28eadf",
+    "command": [
+      "redis-server"
+    ],
+    "entrypoint": [
+      "docker-entrypoint.sh"
+    ],
+    "env_keys": [
+      "PATH",
+      "REDIS_VERSION"
+    ],
+    "ports": {},
+    "networks": {
+      "atual-pecas-basic_recovery": {
+        "aliases": [
+          "9f344a7ad632_atual-basic-redis",
+          "redis",
+          "atual-basic-redis",
+          "atual-pecas-basic-redis-1"
+        ],
+        "ip": "172.18.0.2",
+        "gateway": ""
+      }
+    },
+    "mounts": [
+      {
+        "type": "volume",
+        "source": "/var/lib/docker/volumes/atual-pecas-basic_atual_basic_redis/_data",
+        "destination": "/data",
+        "rw": true
+      }
+    ],
+    "compose_project": "atual-pecas-basic",
+    "compose_service": "redis",
+    "compose_workdir": "/home/master/recovery-atualpecas-20261105",
+    "compose_config_files": [
+      "/home/master/recovery-atualpecas-20261105/compose.recovery.json"
+    ]
+  },
+  {
+    "name": "atual-pecas-basic-cloudflared-1",
+    "status": "running",
+    "health": null,
+    "restart_policy": "unless-stopped",
+    "image": "sha256:0aa26e284f05e6c77ae375b8c9c11d9eb6a448fb7bcd8d40f31cb6176189eb38",
+    "image_id": "sha256:0aa26e284f05e6c77ae375b8c9c11d9eb6a448fb7bcd8d40f31cb6176189eb38",
+    "command": [
+      "--no-autoupdate",
+      "tunnel",
+      "--metrics",
+      "127.0.0.1:20246",
+      "run",
+      "--token-file",
+      "/etc/cloudflared/atual-cloudhoster.token"
+    ],
+    "entrypoint": [
+      "cloudflared"
+    ],
+    "env_keys": [
+      "PATH",
+      "SSL_CERT_FILE"
+    ],
+    "ports": {},
+    "networks": {
+      "host": {
+        "aliases": [],
+        "ip": "",
+        "gateway": ""
+      }
+    },
+    "mounts": [
+      {
+        "type": "bind",
+        "source": "/home/master/recovery-atualpecas-20261105/tunnel-runtime",
+        "destination": "/etc/cloudflared",
+        "rw": false
+      }
+    ],
+    "compose_project": "atual-pecas-basic",
+    "compose_service": "cloudflared",
+    "compose_workdir": "/home/master/recovery-atualpecas-20261105",
+    "compose_config_files": [
+      "/home/master/recovery-atualpecas-20261105/compose.recovery.json"
+    ]
+  },
+  {
+    "name": "atual-pecas-basic-log-exporter-1",
+    "status": "running",
+    "health": null,
+    "restart_policy": "unless-stopped",
+    "image": "atual-bot-api-simple-query-rollback:20261117",
+    "image_id": "sha256:8d414c67be213769843b4fb75f97be43311c2be7b6fefdc71cf4bd15bf2d82c3",
+    "command": [
+      "/export/export_logs.py"
+    ],
+    "entrypoint": [
+      "python3"
+    ],
+    "env_keys": [
+      "DATABASE_URL",
+      "GPG_KEY",
+      "LANG",
+      "LOG_EXPORT_DIR",
+      "LOG_EXPORT_INTERVAL",
+      "PATH",
+      "PYTHONDONTWRITEBYTECODE",
+      "PYTHONUNBUFFERED",
+      "PYTHON_SHA256",
+      "PYTHON_VERSION"
+    ],
+    "ports": {},
+    "networks": {
+      "atual-pecas-basic_recovery": {
+        "aliases": [],
+        "ip": "172.18.0.13",
+        "gateway": ""
+      }
+    },
+    "mounts": [
+      {
+        "type": "bind",
+        "source": "/home/master/projetos/AtualPecas/stack/log-export",
+        "destination": "/export",
+        "rw": false
+      },
+      {
+        "type": "bind",
+        "source": "/home/master/projetos/AtualPecas/stack/logs-export",
+        "destination": "/logs",
+        "rw": true
+      }
+    ],
+    "compose_project": "atual-pecas-basic",
+    "compose_service": "log-exporter",
+    "compose_workdir": null,
+    "compose_config_files": []
+  }
+]

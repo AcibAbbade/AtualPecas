@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh Atual Pecas storage metrics every fifteen minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=15min
+Persistent=true
+Unit=atualpecas-storage-metrics.service
+
+[Install]
+WantedBy=timers.target

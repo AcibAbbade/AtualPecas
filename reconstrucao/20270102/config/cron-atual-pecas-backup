@@ -1,0 +1,1 @@
+37 3 * * * root flock -n /run/atual-pecas-backup.lock /srv/docker/clientes/atual-pecas/scripts/backup.sh >>/var/log/atual-pecas-backup.log 2>&1

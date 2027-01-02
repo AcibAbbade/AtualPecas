@@ -1,0 +1,8 @@
+[Unit]
+Description=Atual Peças: backup diário da base de WhatsApp
+[Timer]
+OnCalendar=*-*-* 02:00:00
+Persistent=true
+AccuracySec=1min
+[Install]
+WantedBy=timers.target

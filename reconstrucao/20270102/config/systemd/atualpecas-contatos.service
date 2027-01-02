@@ -1,0 +1,11 @@
+[Unit]
+Description=Atual Peças: atualizar lista privada de contatos
+[Service]
+Type=oneshot
+User=master
+Group=master
+UMask=0077
+Nice=10
+NoNewPrivileges=true
+TimeoutStartSec=120
+ExecStart=/usr/bin/python3 /home/master/recovery-atualpecas-20261105/contacts-collection/export_whatsapp_directory.py
