@@ -70,3 +70,14 @@
 - O texto/selo “Conectado” foi removido dos cartões dos 4 canais. Quando um canal estiver desconectado, o aviso de status (amarelo) continua aparecendo automaticamente para alertar o operador.
 - Verificado no navegador: nenhum dos 4 cartões exibe “Conectado”; layout mantido.
 - Patch: `canais_whatsapp_remover_conectado_20270101.patch`; backup `/home/backups/atualpecas/canais-remover-conectado-20270101/`.
+
+## Revisão 9 — avatar (foto/logotipo da vendedora) maior (01/01/2027)
+
+- Aumentado o avatar de cada vendedora de `9,5cqw` para `12,8cqw` (~88px na janela de teste, antes ~66px), com leve sombra e ícone interno proporcional (`7,8cqw`); layout continua sem rolagem interna.
+- Patch: `canais_whatsapp_avatar_maior_20270101.patch`; backup `/home/backups/atualpecas/canais-avatar-maior-20270101/`.
+
+## Revisão 10 — WhatsApp 4 renomeado para Coletor (01/01/2027)
+
+- O cartão do WhatsApp 4 agora exibe a etiqueta **“Coletor”** (mantendo “Agente de impressão” como nome) e o subtítulo passou para “Contagens reais de 4 canais (WhatsApp 1 a 3 + Coletor)”.
+- Verificado no navegador: tags “WhatsApp 1”, “WhatsApp 2”, “WhatsApp 3” e “Coletor”.
+- Patch: `canais_whatsapp_coletor_20270101.patch`; backup `/home/backups/atualpecas/canais-renomear-coletor-20270101/`.

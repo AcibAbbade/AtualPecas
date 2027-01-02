@@ -1,0 +1,13 @@
+--- a/whatsapp_canais_ui.py
++++ b/whatsapp_canais_ui.py
+@@ -287,8 +287,8 @@
+ body.embedded .telefone{font-size:1cqw}
+ body.embedded .pill{font-size:1.05cqw;gap:.45cqw;line-height:1.2}
+ body.embedded .pill i{width:.75cqw;height:.75cqw}
+-body.embedded .avatar{width:9.5cqw;height:9.5cqw;margin:1.2cqw auto 1.6cqw;border:.15cqw solid #707477}
+-body.embedded .avatar svg,.body.embedded .avatar .fallback{width:5.6cqw;height:5.6cqw;max-width:80%;max-height:80%}
++body.embedded .avatar{width:12.8cqw;height:12.8cqw;margin:1.4cqw auto 1.9cqw;border:.2cqw solid #707477;box-shadow:0 .35cqw .8cqw #0000002e}
++body.embedded .avatar svg,.body.embedded .avatar .fallback{width:7.8cqw;height:7.8cqw;max-width:80%;max-height:80%}
+ body.embedded .bubble{padding:.7cqw .95cqw;font-size:1.08cqw;line-height:1.2;border-radius:.8cqw;gap:.15cqw .4cqw;max-width:92%}
+ body.embedded .bubble small{font-size:.86cqw;line-height:1.25}
+ body.embedded .bubble .n,body.embedded .total strong{font-size:1.45cqw}
