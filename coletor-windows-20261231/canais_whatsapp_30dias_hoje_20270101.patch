@@ -1,0 +1,142 @@
+--- a/whatsapp_canais_ui.py
++++ b/whatsapp_canais_ui.py
+@@ -106,23 +106,31 @@
+                 WHERE m.occurred_at >= (%s::date::timestamp AT TIME ZONE 'America/Sao_Paulo')
+             """, (inicio_mes.isoformat(),))
+             linhas = cur.fetchall()
+-            cur.execute("""SELECT a.session, count(*)::int AS total,
+-                count(*) FILTER (WHERE m.direction='IN')::int AS recebidas,
+-                count(*) FILTER (WHERE m.direction='OUT')::int AS enviadas,
+-                count(*) FILTER (WHERE m.message_kind='BOT_RESPONSE')::int AS respostas,
+-                count(*) FILTER (WHERE m.message_kind='FALLBACK_HUMAN')::int AS fallbacks
++            cur.execute("""SELECT a.session,
++                count(*) FILTER (WHERE m.occurred_at >= now() - interval '30 days')::int AS total_30d,
++                count(*) FILTER (WHERE m.occurred_at >= now() - interval '30 days' AND m.direction='OUT')::int AS enviadas_30d
+                 FROM ops.attendance_messages m
+                 JOIN ops.attendances a ON a.id = m.attendance_id
+                 WHERE a.session = ANY(%s)
+                 GROUP BY a.session""", ([sessao for slot, sessao, _nome in SESSOES if slot < 4],))
+             totais_sessao = {row["session"]: row for row in cur.fetchall()}
+-            cur.execute("SELECT count(*)::int AS n FROM wa4_assistant_outbox WHERE status='sent'")
++            cur.execute("""SELECT count(*)::int AS n FROM wa4_assistant_outbox
++                WHERE status='sent' AND coalesce(sent_at,created_at) >= now() - interval '30 days'""")
+             wa4_sent = int(cur.fetchone()["n"] or 0)
+-            cur.execute("""SELECT count(*)::int AS total,
++            cur.execute("""WITH inicio AS (
++                  SELECT (date_trunc('day', now() AT TIME ZONE 'America/Sao_Paulo')
++                          AT TIME ZONE 'America/Sao_Paulo') AS hoje
++                )
++                SELECT count(*)::int AS total,
+                 count(*) FILTER (WHERE message_id IS NOT NULL)::int AS received,
+                 count(*) FILTER (WHERE message_id IS NOT NULL AND order_id IS NULL)::int AS unlinked,
+                 count(*) FILTER (WHERE order_id IS NOT NULL)::int AS registered,
+-                count(*) FILTER (WHERE issued_at IS NOT NULL)::int AS prepared
++                count(*) FILTER (WHERE issued_at IS NOT NULL)::int AS prepared,
++                count(*) FILTER (WHERE message_id IS NOT NULL AND coalesce(message_occurred_at,created_at) >= (SELECT hoje FROM inicio))::int AS hoje_recebidas,
++                count(*) FILTER (WHERE message_id IS NOT NULL AND order_id IS NULL AND coalesce(message_occurred_at,created_at) >= (SELECT hoje FROM inicio))::int AS hoje_unlinked,
++                count(*) FILTER (WHERE message_id IS NOT NULL AND order_id IS NOT NULL AND coalesce(message_occurred_at,created_at) >= (SELECT hoje FROM inicio))::int AS hoje_registered,
++                count(*) FILTER (WHERE issued_at IS NOT NULL AND coalesce(message_occurred_at,created_at) >= (SELECT hoje FROM inicio))::int AS hoje_prepared,
++                count(*) FILTER (WHERE message_id IS NOT NULL AND coalesce(message_occurred_at,created_at) >= now() - interval '30 days')::int AS total_30d
+                 FROM print_agent_queue""")
+             print_queue = cur.fetchone()
+             receiver = receiver_number(cur)
+@@ -140,11 +148,11 @@
+         fallbacks_mes = sum(1 for r in linhas_canal if r["message_kind"] == "FALLBACK_HUMAN")
+         total_mes = len(linhas_canal)
+         tudo = totais_sessao.get(sessao) or {}
+-        recebidas = int(tudo.get("recebidas") or 0)
+-        respostas = int(tudo.get("respostas") or 0)
+-        fallbacks = int(tudo.get("fallbacks") or 0)
+-        total_historico = int(tudo.get("total") or 0)
+-        enviadas_historico = int(tudo.get("enviadas") or 0)
++        total_30d = int(tudo.get("total_30d") or 0)
++        enviadas_30d = int(tudo.get("enviadas_30d") or 0)
++        recebidas_hoje = sum(1 for r in hoje_linhas if r["direction"] == "IN")
++        mensagens_hoje = sum(1 for r in hoje_linhas if r["message_kind"] == "BOT_RESPONSE")
++        total_hoje = len(hoje_linhas)
+         ultima = max((r["occurred_at"] for r in linhas_canal), default=None)
+         heuristico = bool(ultima and (datetime.now(tz) - ultima.astimezone(tz)) < timedelta(hours=6))
+         info = session_status.get(sessao)
+@@ -160,6 +168,10 @@
+             conectado, status = receiver_connected, receiver_status
+             numero = _format_phone(receiver)
+             enviadas_canal = wa4_sent
++            total_canal = int(print_queue["total_30d"] or 0)
++            rec_hoje = int(print_queue["hoje_recebidas"] or 0)
++            msg_hoje = rec_hoje
++            tot_hoje = rec_hoje
+         elif info:
+             conectado = bool(info.get("connected"))
+             status = status_labels.get(info.get("status"), info.get("status") or "Desconectado")
+@@ -168,25 +180,35 @@
+             status = "Conectado" if conectado else "Aguardando conexão"
+         if slot != 4:
+             numero = _format_phone((info or {}).get("me")) if info else "—"
+-            enviadas_canal = enviadas_historico
++            enviadas_canal = enviadas_30d
++            total_canal = total_30d
++            rec_hoje = recebidas_hoje
++            msg_hoje = mensagens_hoje
++            tot_hoje = total_hoje
+         canais.append({
+             "slot": slot, "session": sessao, "nome": nome,
+             "conectado": conectado,
+             "status": status,
+-            "recebidas": print_queue["received"] if slot == 4 else recebidas,
+-            "respostas": respostas,
+-            "fallbacks": fallbacks,
+-            "total": print_queue["received"] if slot == 4 else total_historico,
++            "recebidas": rec_hoje,
++            "respostas": msg_hoje,
++            "fallbacks": 0,
++            "total": total_canal,
++            "total_30d": total_canal,
++            "total_hoje": tot_hoje,
+             "numero": numero,
+             "enviadas": enviadas_canal,
++            "enviadas_30d": enviadas_canal,
+             "custo_estimado": round(enviadas_canal * WHATSAPP_BUSINESS_RATE_BRL, 2),
+-            "recebidas_mes": recebidas_mes, "respostas_mes": respostas_mes,
+-            "fallbacks_mes": fallbacks_mes, "total_mes": total_mes,
++            "hoje_recebidas": rec_hoje,
++            "hoje_respostas": msg_hoje,
++            "mensagens_hoje": msg_hoje,
+             "print_unlinked": print_queue["unlinked"] if slot == 4 else 0,
+             "print_registered": print_queue["registered"] if slot == 4 else 0,
+             "print_prepared": print_queue["prepared"] if slot == 4 else 0,
+-            "hoje_recebidas": sum(1 for r in hoje_linhas if r["direction"] == "IN"),
+-            "hoje_respostas": sum(1 for r in hoje_linhas if r["message_kind"] == "BOT_RESPONSE"),
++            "print_hoje_recebidas": print_queue["hoje_recebidas"] if slot == 4 else 0,
++            "print_hoje_unlinked": print_queue["hoje_unlinked"] if slot == 4 else 0,
++            "print_hoje_registered": print_queue["hoje_registered"] if slot == 4 else 0,
++            "print_hoje_prepared": print_queue["hoje_prepared"] if slot == 4 else 0,
+             "amostras": amostras,
+         })
+ 
+@@ -439,20 +461,20 @@
+  if(!r.ok)throw new Error('Não foi possível consultar os canais WhatsApp.');
+  const d=await r.json();
+  document.getElementById('atualizado').textContent=
+-  'Contagens reais de '+d.canais.length+' canais (WhatsApp 1 a 3 + Coletor) · '+d.atualizado+' · custo estimado R$ 0,08/msg enviada';
++  '4 canais (WhatsApp 1 a 3 + Coletor) · últimos 30 dias · custo est. R$ 0,08/msg enviada · '+d.atualizado;
+  document.getElementById('phones').innerHTML=d.canais.map((c,i)=>{
+   const cls=corpus[i]?.classe||'';
+   const baloes=c.slot===4
+-   ? '<div class="bubble"><b>Pedidos recebidos</b><span class="n">'+fmt(c.total)+'</span><small>'+fmt(c.print_unlinked)+' sem vínculo · '+fmt(c.print_registered)+' vinculados · '+fmt(c.print_prepared)+' cupons preparados</small></div>'
+-   : '<div class="bubble"><b>Recebidas</b><span class="n">'+fmt(c.recebidas)+'</span><small>'+fmt(c.recebidas_mes)+' no mês · '+fmt(c.hoje_recebidas)+' hoje</small></div>'+
+-     '<div class="bubble resp"><b>Mensagens</b><span class="n">'+fmt(c.respostas)+'</span><small>'+fmt(c.respostas_mes)+' no mês corrente</small></div>';
++   ? '<div class="bubble"><b>Pedidos recebidos</b><span class="n">'+fmt(c.print_hoje_recebidas)+'</span><small>'+fmt(c.print_hoje_unlinked)+' sem vínculo · '+fmt(c.print_hoje_registered)+' vinculados · '+fmt(c.print_hoje_prepared)+' cupons preparados hoje</small></div>'
++   : '<div class="bubble"><b>Recebidas</b><span class="n">'+fmt(c.hoje_recebidas)+'</span><small>hoje</small></div>'+
++     '<div class="bubble resp"><b>Mensagens</b><span class="n">'+fmt(c.hoje_respostas)+'</span><small>hoje</small></div>';
+   return '<article class="phone"><span class="ip-btn ip-action" aria-hidden="true"></span><span class="ip-btn ip-vol-up" aria-hidden="true"></span><span class="ip-btn ip-vol-down" aria-hidden="true"></span><span class="ip-btn ip-power" aria-hidden="true"></span><span class="ip-btn ip-camera" aria-hidden="true"></span><div class="display"><div class="notch" aria-hidden="true"></div>'+
+    '<div class="tag"><span>'+(c.slot===4?'Coletor':'WhatsApp '+c.slot)+'</span><span class="numero">'+esc(c.numero||'—')+'</span></div><div class="nome">'+esc(c.nome)+'</div>'+
+    (c.conectado?'':'<span class="pill off"><i></i>'+esc(c.status)+'</span>')+
+    '<div class="avatar '+cls+'">'+(c.slot===4?'<span class="fallback"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#6b2e8c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg></span>':'<img src="api/whatsapp-canais/foto?session='+encodeURIComponent(c.session)+'" alt="Foto do WhatsApp" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><span class="fallback" hidden>👑</span>')+'</div>'+
+    (c.slot===4?'<div data-receiver-pairing-host></div>':'')+baloes+
+-   '<div class="total"><small>TOTAL DE MENSAGENS</small><strong>'+fmt(c.total)+'</strong></div>'+
+-   '<div class="cost" title="Custo estimado: R$ 0,08 por mensagem enviada (referência API WhatsApp Business; tarifas variam por categoria/país)"><small>CUSTO ESTIMADO*</small><strong>'+brl(c.custo_estimado)+'</strong></div>'+
++   '<div class="total" title="Total de mensagens dos últimos 30 dias"><small>TOTAL DE MENSAGENS · 30 DIAS</small><strong>'+fmt(c.total_30d)+'</strong></div>'+
++   '<div class="cost" title="Custo estimado dos últimos 30 dias: R$ 0,08 por mensagem enviada (referência API WhatsApp Business; tarifas variam por categoria/país)"><small>CUSTO ESTIMADO*</small><strong>'+brl(c.custo_estimado)+'</strong></div>'+
+    (c.slot<4?'<div class="acoes"><button class="des" onclick="acaoSessao(\''+esc(c.session)+'\',\'desligar\')">Desligar</button>'+
+      '<button onclick="acaoSessao(\''+esc(c.session)+'\',\'conectar\')">Conectar</button></div>':
+      '<div class="acoes receiver-actions">'+

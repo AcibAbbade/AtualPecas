@@ -93,3 +93,19 @@
 - A tarifa estimada aparece no subtítulo: “custo estimado R$ 0,08/msg enviada”; tooltip no campo detalha que tarifas variam por categoria/país.
 - Verificado no navegador: números e custos visíveis nos 4 cartões, sem corte/rolagem (`scrollHeight == clientHeight`).
 - Patch: `coletor-windows-20261231/canais_whatsapp_numero_custo_20270101.patch`; backup `/home/backups/atualpecas/canais-numero-custo-20270101/`.
+
+## Revisão 12 — totais dos últimos 30 dias e dia corrente nos balões (01/01/2027)
+
+- **Dentro da moldura (balões):** passou a mostrar somente o dia de hoje:
+  - WhatsApp 1: Recebidas **6** hoje · Mensagens **3** hoje
+  - WhatsApp 2: Recebidas **8** hoje · Mensagens **4** hoje
+  - WhatsApp 3: Recebidas **3** hoje · Mensagens **1** hoje
+  - Coletor: Pedidos recebidos **8** hoje (0 sem vínculo · 8 vinculados · 8 cupons preparados hoje)
+- **TOTAL DE MENSAGENS · 30 DIAS** (últimos 30 dias, por sessão/canal):
+  - WhatsApp 1: **57.889**
+  - WhatsApp 2: **31.263**
+  - WhatsApp 3: **27.347**
+  - Coletor: **70**
+- **Custo estimado*** recalculado sobre as mensagens **enviadas nos últimos 30 dias** (R$ 0,08/msg): WhatsApp 1 **R$ 1.725,68**; WhatsApp 2 **R$ 902,96**; WhatsApp 3 **R$ 779,52**; Coletor **R$ 0,32**.
+- Subtítulo atualizado: “4 canais (WhatsApp 1 a 3 + Coletor) · últimos 30 dias · custo est. R$ 0,08/msg enviada”. Sem corte/rolagem (`scrollHeight == clientHeight`).
+- Patch: `coletor-windows-20261231/canais_whatsapp_30dias_hoje_20270101.patch`; backup `/home/backups/atualpecas/canais-30dias-hoje-20270101/`.
