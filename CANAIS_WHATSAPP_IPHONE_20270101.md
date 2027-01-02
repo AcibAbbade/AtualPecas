@@ -114,3 +114,14 @@
 
 - Reduzida a fonte da linha “CUSTO ESTIMADO*” nos cartões: rótulo de `0,72cqw` para `0,6cqw` e valor de `1,25cqw` para `1,02cqw`.
 - Patch: `coletor-windows-20261231/canais_whatsapp_fonte_custo_20270101.patch`; backup `/home/backups/atualpecas/canais-fonte-custo-20270101/`.
+
+## Revisão 14 — custo estimado por mensagens de serviço (conversas iniciadas pelo cliente) (01/01/2027)
+
+- **Referência real (Meta/WhatsApp Business Platform, out/2026 em diante):** só mensagens da empresa para o cliente são cobradas; mensagens do cliente são gratuitas. Mensagens de **serviço** (resposta da empresa em até 24h após o cliente iniciar a conversa) custam **R$ 0,035** por mensagem entregue após **1.000 mensagens grátis/mês por número**.
+- **Cálculo real no banco:** mensagens de saída dos últimos 30 dias dentro da janela de 24h aberta por mensagem do cliente (`ops.attendance_messages`, por `attendance_id`) menos 1.000 grátis/mês × R$ 0,035.
+  - WhatsApp 1: 21.563 mensagens de serviço (5.164 conversas iniciadas pelo cliente) → 20.563 cobradas → **R$ 719,71**
+  - WhatsApp 2: 11.286 mensagens de serviço (1.962 conversas) → 10.286 cobradas → **R$ 360,01**
+  - WhatsApp 3: 9.744 mensagens de serviço (1.752 conversas) → 8.744 cobradas → **R$ 306,04**
+  - Coletor: 4 mensagens de serviço no outbox (dentro dos 1.000 grátis) → **R$ 0,00**
+- Subtítulo atualizado: “30 dias · custo est. serviço R$ 0,035/msg (1.000 grátis/mês)”; tooltip detalha mensagens de serviço, franquia, cobradas e tarifa.
+- Patch: `coletor-windows-20261231/canais_whatsapp_custo_servico_20270101.patch`; backup `/home/backups/atualpecas/canais-custo-servico-20270101/`.

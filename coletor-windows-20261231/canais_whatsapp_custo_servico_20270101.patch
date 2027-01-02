@@ -1,0 +1,119 @@
+--- a/whatsapp_canais_ui.py
++++ b/whatsapp_canais_ui.py
+@@ -2,6 +2,7 @@
+ import os, json, re
+ from contextlib import contextmanager
+ from datetime import date, datetime, timedelta
++from decimal import Decimal, ROUND_HALF_UP
+ from urllib.request import Request as UrlRequest, urlopen
+ from zoneinfo import ZoneInfo
+ 
+@@ -12,7 +13,8 @@
+ 
+ router = APIRouter()
+ 
+-WHATSAPP_BUSINESS_RATE_BRL = 0.08  # referência estimada por mensagem enviada (API WhatsApp Business)
++WHATSAPP_SERVICE_RATE_BRL = Decimal("0.035")  # tarifa Brasil por mensagem de serviço (out/2026+)
++WHATSAPP_SERVICE_FREE_MONTH = 1000  # mensagens de serviço grátis por mês por número
+ 
+ SESSOES = [
+     (1, "atual", "Atual Peças Eduarda"),
+@@ -106,13 +108,21 @@
+                 WHERE m.occurred_at >= (%s::date::timestamp AT TIME ZONE 'America/Sao_Paulo')
+             """, (inicio_mes.isoformat(),))
+             linhas = cur.fetchall()
+-            cur.execute("""SELECT a.session,
+-                count(*) FILTER (WHERE m.occurred_at >= now() - interval '30 days')::int AS total_30d,
+-                count(*) FILTER (WHERE m.occurred_at >= now() - interval '30 days' AND m.direction='OUT')::int AS enviadas_30d
+-                FROM ops.attendance_messages m
+-                JOIN ops.attendances a ON a.id = m.attendance_id
+-                WHERE a.session = ANY(%s)
+-                GROUP BY a.session""", ([sessao for slot, sessao, _nome in SESSOES if slot < 4],))
++            cur.execute("""WITH msgs AS (
++                  SELECT a.session, m.attendance_id, m.direction, m.occurred_at,
++                    max(m.occurred_at) FILTER (WHERE m.direction='IN') OVER (
++                      PARTITION BY m.attendance_id ORDER BY m.occurred_at, m.id
++                      ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS ultimo_cliente
++                  FROM ops.attendance_messages m
++                  JOIN ops.attendances a ON a.id = m.attendance_id
++                  WHERE a.session = ANY(%s) AND m.occurred_at >= now() - interval '31 days'
++                )
++                SELECT session,
++                  count(*) FILTER (WHERE occurred_at >= now() - interval '30 days')::int AS total_30d,
++                  count(*) FILTER (WHERE occurred_at >= now() - interval '30 days' AND direction='OUT'
++                    AND ultimo_cliente IS NOT NULL AND occurred_at <= ultimo_cliente + interval '24 hours')::int AS servico_30d,
++                  count(DISTINCT attendance_id) FILTER (WHERE occurred_at >= now() - interval '30 days' AND direction='IN')::int AS conversas_cliente_30d
++                FROM msgs GROUP BY session""", ([sessao for slot, sessao, _nome in SESSOES if slot < 4],))
+             totais_sessao = {row["session"]: row for row in cur.fetchall()}
+             cur.execute("""SELECT count(*)::int AS n FROM wa4_assistant_outbox
+                 WHERE status='sent' AND coalesce(sent_at,created_at) >= now() - interval '30 days'""")
+@@ -149,7 +159,8 @@
+         total_mes = len(linhas_canal)
+         tudo = totais_sessao.get(sessao) or {}
+         total_30d = int(tudo.get("total_30d") or 0)
+-        enviadas_30d = int(tudo.get("enviadas_30d") or 0)
++        servico_30d = int(tudo.get("servico_30d") or 0)
++        conversas_cliente_30d = int(tudo.get("conversas_cliente_30d") or 0)
+         recebidas_hoje = sum(1 for r in hoje_linhas if r["direction"] == "IN")
+         mensagens_hoje = sum(1 for r in hoje_linhas if r["message_kind"] == "BOT_RESPONSE")
+         total_hoje = len(hoje_linhas)
+@@ -167,7 +178,8 @@
+         if slot == 4:
+             conectado, status = receiver_connected, receiver_status
+             numero = _format_phone(receiver)
+-            enviadas_canal = wa4_sent
++            servico_canal = wa4_sent
++            conversas_canal = 0
+             total_canal = int(print_queue["total_30d"] or 0)
+             rec_hoje = int(print_queue["hoje_recebidas"] or 0)
+             msg_hoje = rec_hoje
+@@ -180,11 +192,14 @@
+             status = "Conectado" if conectado else "Aguardando conexão"
+         if slot != 4:
+             numero = _format_phone((info or {}).get("me")) if info else "—"
+-            enviadas_canal = enviadas_30d
++            servico_canal = servico_30d
++            conversas_canal = conversas_cliente_30d
+             total_canal = total_30d
+             rec_hoje = recebidas_hoje
+             msg_hoje = mensagens_hoje
+             tot_hoje = total_hoje
++        cobradas = max(0, servico_canal - WHATSAPP_SERVICE_FREE_MONTH)
++        custo = (Decimal(cobradas) * WHATSAPP_SERVICE_RATE_BRL).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+         canais.append({
+             "slot": slot, "session": sessao, "nome": nome,
+             "conectado": conectado,
+@@ -196,9 +211,12 @@
+             "total_30d": total_canal,
+             "total_hoje": tot_hoje,
+             "numero": numero,
+-            "enviadas": enviadas_canal,
+-            "enviadas_30d": enviadas_canal,
+-            "custo_estimado": round(enviadas_canal * WHATSAPP_BUSINESS_RATE_BRL, 2),
++            "servico_30d": servico_canal,
++            "conversas_cliente_30d": conversas_canal,
++            "franquia_gratuita": WHATSAPP_SERVICE_FREE_MONTH,
++            "mensagens_cobradas_30d": cobradas,
++            "tarifa_servico": float(WHATSAPP_SERVICE_RATE_BRL),
++            "custo_estimado": float(custo),
+             "hoje_recebidas": rec_hoje,
+             "hoje_respostas": msg_hoje,
+             "mensagens_hoje": msg_hoje,
+@@ -461,7 +479,7 @@
+  if(!r.ok)throw new Error('Não foi possível consultar os canais WhatsApp.');
+  const d=await r.json();
+  document.getElementById('atualizado').textContent=
+-  '4 canais (WhatsApp 1 a 3 + Coletor) · últimos 30 dias · custo est. R$ 0,08/msg enviada · '+d.atualizado;
++  '4 canais (WhatsApp 1 a 3 + Coletor) · 30 dias · custo est. serviço R$ 0,035/msg (1.000 grátis/mês) · '+d.atualizado;
+  document.getElementById('phones').innerHTML=d.canais.map((c,i)=>{
+   const cls=corpus[i]?.classe||'';
+   const baloes=c.slot===4
+@@ -474,7 +492,7 @@
+    '<div class="avatar '+cls+'">'+(c.slot===4?'<span class="fallback"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#6b2e8c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg></span>':'<img src="api/whatsapp-canais/foto?session='+encodeURIComponent(c.session)+'" alt="Foto do WhatsApp" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><span class="fallback" hidden>👑</span>')+'</div>'+
+    (c.slot===4?'<div data-receiver-pairing-host></div>':'')+baloes+
+    '<div class="total" title="Total de mensagens dos últimos 30 dias"><small>TOTAL DE MENSAGENS · 30 DIAS</small><strong>'+fmt(c.total_30d)+'</strong></div>'+
+-   '<div class="cost" title="Custo estimado dos últimos 30 dias: R$ 0,08 por mensagem enviada (referência API WhatsApp Business; tarifas variam por categoria/país)"><small>CUSTO ESTIMADO*</small><strong>'+brl(c.custo_estimado)+'</strong></div>'+
++   '<div class="cost" title="Custo estimado (últimos 30 dias): '+fmt(c.servico_30d)+' mensagens de serviço em conversas iniciadas pelo cliente (janela de 24h) − '+fmt(c.franquia_gratuita)+' grátis/mês = '+fmt(c.mensagens_cobradas_30d)+' cobradas × R$ 0,035. Mensagens recebidas do cliente são gratuitas. Tarifas oficiais podem variar."><small>CUSTO ESTIMADO*</small><strong>'+brl(c.custo_estimado)+'</strong></div>'+
+    (c.slot<4?'<div class="acoes"><button class="des" onclick="acaoSessao(\''+esc(c.session)+'\',\'desligar\')">Desligar</button>'+
+      '<button onclick="acaoSessao(\''+esc(c.session)+'\',\'conectar\')">Conectar</button></div>':
+      '<div class="acoes receiver-actions">'+
