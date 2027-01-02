@@ -173,7 +173,7 @@ Inventário completo (comandos, mounts, aliases, env keys) em `reconstrucao/2027
 - **Objetos:** 136 tabelas `public` (inclui tabelas de backup/legado `bak_*`, `*_before_*`, `catalogo_sync_auditoria_*`), 51 tabelas `ops` + 3 views, 38 tabelas `catalog` + 6 views, `device_registry` 5, `purchasing` 5, `sales` 16, `staging` 1.
 - **Schema completo:** `reconstrucao/20270102/schema_atual_pecas_bd.sql` (14.350 linhas, gerado com `pg_dump --schema-only --no-owner --no-privileges --no-comments`; não contém dados).
 - **Inventário de tamanho/linhas:** `reconstrucao/20270102/inventario_tabelas_banco.tsv`.
-- **Migrations locais no container:** `/app/app/migrations/*.sql` (17 arquivos, incluindo `20261206_customer_credits.sql`, `20261215_wa4_orders.sql`, `20261216_wa4_confirmed.sql`, `20261216_wa4_start.sql`, `20270102_returns_film_default_payment.sql`); rollback em `/app/app/migrations/rollback/`. O schema dump é a autoridade para o estado atual; migrations históricas são referência.
+- **Migrations locais no container:** `/app/app/migrations/*.sql` (18 arquivos, incluindo `20261206_customer_credits.sql`, `20261215_wa4_orders.sql`, `20261216_wa4_confirmed.sql`, `20261216_wa4_start.sql`, `20270102_returns_film_default_payment.sql`); rollback em `/app/app/migrations/rollback/` (3 arquivos). O schema dump é a autoridade para o estado atual; migrations históricas são referência.
 
 ### 5.1 Domínios e tabelas centrais
 
