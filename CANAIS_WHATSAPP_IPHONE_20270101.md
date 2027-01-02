@@ -191,3 +191,12 @@
 - Adicionado **espaço equivalente a uma linha** (`gap: 1.3em`) entre os dois textos.
 - Verificado no navegador: `flex-direction: column`, `align-items: center`, `gap: 13,7px`, sem rolagem/cortes.
 - Patch: `coletor-windows-20261231/canais_whatsapp_mensagem_espaco_centralizada_20270101.patch`; backup `/home/backups/atualpecas/canais-mensagem-espaco-centralizada-20270101/`.
+
+## Revisão 23 — validação das tarifas oficiais da Meta (01/01/2027, sem alteração de código)
+
+- Conferida a página oficial de preços da Meta (atualizada em 01/10/2026) e o rate card oficial em BRL (linha Brasil):
+  - Marketing **R$ 0,3217**; Utility **R$ 0,035**; Authentication **R$ 0,035**; **Service R$ 0,035**; Meta Business Agent por tokens (US$ 2,00/1M tokens).
+  - **1.000 mensagens de serviço entregues grátis por número comercial por mês**, sem acúmulo, com cobrança a partir da 1.001ª; apenas mensagens **entregues** são cobradas; mensagens do cliente para a empresa são gratuitas.
+  - Mensagens de serviço voltaram a ser cobradas em 01/10/2026 (eram gratuitas desde 11/2024).
+- Conclusão: o cálculo exibido no painel (R$ 0,035 por mensagem de serviço excedente, 1.000 grátis/mês por número) está correto para a API Oficial da Meta no Brasil. A fatura real pode ser ligeiramente menor (mensagens não entregues não são cobradas; janela gratuita de anúncios CTWA) ou maior apenas com impostos/BSP, marketing (R$ 0,3217) ou Meta Business Agent.
+- Fontes: `https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing?locale=pt_BR` e `https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing/non-template-messages`.

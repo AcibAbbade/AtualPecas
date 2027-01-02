@@ -1,0 +1,58 @@
+# Changelog — Atual Peças
+
+Formato inspirado em Keep a Changelog e Versionamento Semântico (SemVer).
+Escopo deste changelog: painel operacional (`atual-pecas-basic`), atendimento automático (Canais WhatsApp/WA4) e coletor de impressão.
+
+## [1.1.0] - 2027-01-01
+
+### Added
+- **Assistente de coleta WA4 — Fase 1:** aliases de contatos (`contact_aliases`), sessões e mensagens do assistente (`wa4_assistant_sessions`, `wa4_assistant_messages`), outbox persistente (`wa4_assistant_outbox`), cliente técnico oculto (`metadata.wa4_technical_customer=true`), mesclagem manual de clientes com auditoria/rollback, verificação de cliente por nome/comercial/telefone/alias, confirmação de telefone uma única vez e respeito ao toggle de coleta.
+- **Numeração de pedidos:** novos pedidos com 5 dígitos aleatórios únicos (10000–99999), nunca sequenciais; ledger e função `public.next_customer_order_number_5digits()`; reservas antigas regeneradas e pedidos históricos 1–249 preservados.
+- **Coletor WA4 paralelo:** coleta de páginas do WAHA em paralelo por remetente via `ThreadPoolExecutor` (até 8 workers), com `_fetch_one_sender`.
+- **Mensagens programadas no painel:** menu em Configurações → Atendimento Automático, datas/horários em Brasília, salvar/programar/pausar e entrega automática de campanhas restaurada no bot-api.
+- **Ficha/edição do cliente pelo pedido** e chave reversível “Assistente de coleta / somente impressão” no WhatsApp 4.
+- **Estilo Fiori Launchpad** na aba completa Atendimento Automático (classe condicional `automatic-fiori-launchpad`), com shellbar, títulos, seletor de função e tiles.
+- **Organização da tela de Configurações:** Geral em 2×2, Pedidos em 2 colunas alinhadas, Catálogo em coluna única sem overflow e Backup em dois grupos.
+- **Canais WhatsApp com 4 iPhones realistas** integrados à página por iframe transparente: moldura metálica fina, ilha dinâmica com câmera, botões laterais individuais (ação, volume, energia, câmera), avatar maior, número conectado ao lado do canal, cartão do WhatsApp 4 renomeado para “Coletor”.
+- **Dados reais nos canais:** status das sessões consultado no WAHA/GOWS (`/api/sessions?all=true`; `WORKING` = conectado), contagem por `ops.attendances.session`, totais dos últimos 30 dias no rodapé, balões com o dia atual e custo por número.
+- **Custos API Oficial:** cálculo por mensagens de serviço (respostas da empresa em até 24h após mensagem do cliente), franquia de 1.000 mensagens grátis/mês por número e R$ 0,035 por mensagem excedente; mensagens recebidas do cliente gratuitas.
+- **Seletor de período:** 7 dias, 30 dias, 90 dias, 6 meses e 1 ano, recalculando totais e custos dos 4 canais; seletor movido para o cabeçalho e sincronizado com o iframe.
+- **Resumo abaixo dos comandos:** total dos 4 canais e valor estimado para usar a API Oficial do WhatsApp conforme o período, com explicação do cálculo em texto centralizado e espaço de uma linha.
+
+### Changed
+- Botões de função renomeados para **“Canais”** e **“Fallback”**, do mesmo tamanho; seletor “Selecione” reduzido (9,5rem) e padronizado com Período e botões (30px de altura, fonte 0,68rem negrito, azul Fiori, borda `#b8cfe0`).
+- Todos os comandos da tela Canais WhatsApp (Selecione · Período · Canais · Fallback) na mesma linha, sem quebra e sem rolagem.
+- Cabeçalho sem redundâncias: barra superior apenas “Configurações”, barra Fiori “ATUAL PEÇAS · Atendimento Automático” e título apenas da função (removidos na tela de canais).
+- Custo nos cartões passou a usar a tarifa oficial de serviço (R$ 0,035) em vez de estimativa anterior; rótulo “CUSTO ESTIMADO*” alterado para **“CUSTOS API OFICIAL”**.
+- Balões internos redesenhados (cartões arredondados, azul para “Recebidas” e verde para “Mensagens”, números maiores e destaque “HOJE”).
+- Comandos ajustados: “Desligar” em vermelho, “Conectar” e “Conectar QR” sem quebra, “Configurações” em largura total.
+- Coleta WA4 passou a rodar em paralelo sem segurar lock do banco durante chamadas de rede.
+
+### Fixed
+- Contagem de mensagens dos canais corrigida para agrupar por sessão/canal (antes agrupava por telefone do cliente).
+- Status de conexão dos canais passou a refletir o estado real das sessões no WAHA/GOWS, com fallback em caso de falha da consulta.
+- Removido selo “Conectado” dos cartões quando a sessão está ativa, mantendo alerta visual apenas quando desconectado.
+- Removidos títulos e subtítulos duplicados no cabeçalho de Canais WhatsApp e abas internas duplicadas do iframe.
+- Ajustada a seletividade CSS para o campo de função ficar padronizado sem afetar as demais funções do Atendimento Automático.
+- Coletor WA4: parser de lista flexível, disponibilidade case-insensitive, deduplicação de testes e correção de `fallbacks` na UI.
+
+### Removed
+- Aba antiga “WhatsApp 4” do coletor (substituída pela fila com status automático).
+- Duplicidade visual de abas “Canais/Fallback” dentro do iframe e títulos redundantes da página de canais.
+- Selo “Conectado” sempre visível nos cartões dos canais.
+
+### Validation
+- Preços conferidos em 01/01/2027 na tabela oficial da Meta (rate card BRL): Brasil — Marketing R$ 0,3217; Utility R$ 0,035; Authentication R$ 0,035; Service R$ 0,035; 1.000 mensagens de serviço entregues grátis por número/mês, sem acúmulo, cobrando da 1.001ª; apenas mensagens entregues são cobradas e mensagens do cliente são gratuitas.
+- Testes de navegador autenticado (800×600): troca de período 30 → 7 dias recalcula totais/custos; `scrollHeight == clientHeight`; sem cortes nos cartões.
+- Health check do painel: `200 {"status":"ok","sessions":4}`.
+- Testes transacionais de banco e validação de sintaxe Python/JavaScript.
+
+## [1.0.0] - 2026-12-31
+
+### Added
+- Baseline do painel operacional e do coletor/agente de impressão Windows: fila de impressão, agente Windows com auto-atualização (v20261231.x), layout oficial de cupom 80mm em 2 vias, acentuação CP860, fallback COM ↔ fila Windows, tela reformulada do Agente de impressão em 3 abas.
+- Rede/IP: varredura TCP 9100 e cadastro manual de impressoras de rede.
+- Melhorias preventivas: teste de impressão pelo painel, alerta de coletor offline, polling adaptativo e diagnóstico de pré-requisitos.
+- Cancelamento de pedido com senha do Financeiro, bloqueio de tentativas e auditoria.
+- Bot: aviso de fechamento de Ano Novo e número 666 como admin de testes com estorno de estoque.
+- Regras WA4 de pagamento/estoque e documentação de recuperação de desastres.
