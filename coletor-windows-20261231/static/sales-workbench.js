@@ -1067,7 +1067,7 @@ function salesTotalsMarkup(items = []) {
   return `<span>${items.length} item(ns) · ${summary.quantity} unidade(s)</span><b>${total}</b><small>${note}</small>`;
 }
 
-function salesDirectPrintFields(draft) {
+function salesDirectPrintFields(draft, actionsMarkup = '') {
   const payment = draft.directPayment || {};
   const staff = state.salesDirectPrintStaff || [];
   const option = (label, value, selected) => `<option value="${esc(value)}" ${selected === value ? 'selected' : ''}>${esc(label)}</option>`;
@@ -1080,11 +1080,12 @@ function salesDirectPrintFields(draft) {
       ${option('Escolha', '', payment.payment_method || '')}${option('Pix', 'pix', payment.payment_method)}
       ${option('Dinheiro', 'dinheiro', payment.payment_method)}${draft.customer?.has_credit ? option('Crédito', 'credito', payment.payment_method) : ''}
     </select></label>
-    ${payment.payment_method === 'dinheiro' ? `<label><span>Recebido em R$</span><input class="input" type="number" min="0" step="0.01" value="${esc(payment.cash_received || '')}" oninput="setSalesDirectPayment('cash_received', this.value)"></label>` : ''}
+    ${payment.payment_method === 'dinheiro' ? `<label><span>Recebido R$</span><input class="input" type="number" min="0" step="0.01" value="${esc(payment.cash_received || '')}" oninput="setSalesDirectPayment('cash_received', this.value)"></label>` : ''}
     ${draft.customer?.has_credit ? `<label><span>Crédito</span><select class="input" onchange="setSalesDirectPayment('credit_decision', this.value, true)">
       ${option('Escolha', '', payment.credit_decision || '')}${option('Usar', 'usar', payment.credit_decision)}${option('Recusado', 'recusado', payment.credit_decision)}
     </select></label>` : ''}
-    ${draft.customer?.has_credit && payment.credit_decision === 'usar' ? `<label><span>Crédito usado em R$</span><input class="input" type="number" min="0.01" step="0.01" value="${esc(payment.credit_used || '')}" oninput="setSalesDirectPayment('credit_used', this.value)"></label>` : ''}
+    ${draft.customer?.has_credit && payment.credit_decision === 'usar' ? `<label><span>Crédito usado</span><input class="input" type="number" min="0.01" step="0.01" value="${esc(payment.credit_used || '')}" oninput="setSalesDirectPayment('credit_used', this.value)"></label>` : ''}
+    ${actionsMarkup}
   </fieldset>`;
 }
 
@@ -1095,15 +1096,21 @@ function setSalesDirectPayment(field, value, refresh = false) {
   if (refresh) refreshSalesDraft(true);
 }
 
-function salesDraftActionMarkup(draft = salesEnsureDraft()) {
+function salesOrderActionsMarkup(draft = salesEnsureDraft()) {
   const invalid = !draft.customer?.id || !draft.items.length || draft.items.some(item => !item.product_id && !String(item.product_name || '').trim());
   const disabled = invalid ? 'disabled' : '';
   const direct = state.salesDirectPrintReady && draft.source === 'balcao';
-  return `${direct ? `<div data-sales-direct-print-fields>${salesDirectPrintFields(draft)}</div>` : ''}<div class="sales-order-actions" aria-label="Ações do pedido">
+  return `<div class="sales-order-actions" aria-label="Ações do pedido">
     <button class="secondary" type="button" onclick="cancelSalesDraft()">Cancelar</button>
     <button class="secondary" id="sales-save-order" type="button" aria-label="Salvar pedido" title="Salvar pedido" onclick="saveSalesDraft('save')" ${disabled}>Salvar</button>
     <button class="primary" id="sales-finalize-order" type="button" aria-label="Finalizar pedido" title="Finalizar pedido" onclick="finalizeSalesDraft()" ${disabled}>${direct ? 'Finalizar e imprimir' : 'Finalizar'}</button>
   </div>`;
+}
+
+function salesDraftActionMarkup(draft = salesEnsureDraft()) {
+  const direct = state.salesDirectPrintReady && draft.source === 'balcao';
+  const actions = salesOrderActionsMarkup(draft);
+  return direct ? `<div data-sales-direct-print-fields>${salesDirectPrintFields(draft, actions)}</div>` : actions;
 }
 
 function salesReceiptMarkupBase(order, autoPrint = false) {
@@ -1182,7 +1189,7 @@ function refreshSalesDraft(renderCart = true) {
       : '';
   }
   const paymentFields = document.querySelector('[data-sales-direct-print-fields]');
-  if (paymentFields) paymentFields.innerHTML = salesDirectPrintFields(draft);
+  if (paymentFields) paymentFields.innerHTML = salesDirectPrintFields(draft, salesOrderActionsMarkup(draft));
   const save = document.querySelector('#sales-save-order');
   const invalid = !draft.customer?.id || !draft.items.length || draft.items.some(item => !item.product_id && !String(item.product_name || '').trim());
   if (save) save.disabled = invalid;

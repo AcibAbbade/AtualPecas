@@ -2,27 +2,31 @@
 
 **Escopo:** somente tela de vendas/balcão do painel (`atual-pecas-basic-panel-primary-1`, arquivos estáticos `sales-workbench.js`, `uniform-fields.css` e `index.html`). Sem alteração de backend, banco ou bot-api.
 
-## O que foi ajustado
-- A barra cinza **Pagamento do balcão** (fieldset `.sales-payment-fields`) agora:
-  - fica compacta, com largura ajustada ao conteúdo (`width: fit-content`), limitada a 100% do card;
-  - mantém todos os campos em uma única linha (`flex-wrap: nowrap`), sem quebrar para outra linha;
-  - reduz altura, paddings, fonte do legend/rótulos (10 px) e controles (26 px de altura, fonte 11 px);
-  - dá o **mesmo tamanho** a todos os campos (base 120 px, máximo 140 px, encolhimento proporcional quando há mais campos condicionais);
-  - cobre também os campos condicionais **Recebido em R$**, **Crédito** e **Crédito usado em R$**, que permanecem dentro da mesma barra e com o mesmo tamanho dos demais.
-- No JS (`salesDirectPrintFields`), os rótulos dos campos ganharam `<span>` para permitir controle de layout/truncamento sem alterar os valores ou handlers existentes.
+## O que foi ajustado (revisão final v3 — 02/01/2027)
+- A barra cinza **Pagamento do balcão** (fieldset `.sales-payment-fields`) agora reúne **todos os controles** (campos e ações) em uma única linha:
+  - **Vendedor**, **Pagamento**, **Cancelar**, **Salvar** e **Finalizar e imprimir** dentro da mesma barra cinza; quando aparecem condicionais, **Recebido R$**, **Crédito** e **Crédito usado** também entram nela;
+  - todos com **exatamente a mesma largura e altura** (`flex: 1 1 0`, `width: auto`, `min-width: 0`, `height: 38px`, mesmo padding/border) — na tela atual cada item mede ~74 × 38 px (5 itens) e ~61 × 38 px (6 itens com Dinheiro), sem overflow;
+  - barra com largura 100% do card (limitada a 100%) e altura reduzida (~56 px), padding/respiro compactos;
+  - controles (selects/inputs) com 24 px de altura e fonte 9 px; botões com 38 px de altura e fonte 9 px (texto quebra em 2 linhas quando necessário); rótulos com 9 px; legend 10 px;
+  - os botões deixaram de ficar abaixo da barra no modo pagamento do balcão (`salesOrderActionsMarkup` agora é incluído dentro do fieldset quando `salesDirectPrintReady && source='balcao'`), mantendo o mesmo comportamento/disabled/onclick.
+- No JS (`salesDirectPrintFields`), os rótulos dos campos ganharam `<span>` e os textos de exibição foram compactados (`Recebido R$`, `Crédito usado`).
 - Regras CSS foram adicionadas ao final de `uniform-fields.css` com especificidade alta (`#app#app#app#app .sales-payment-fields... !important`) para prevalecer sobre o limite global de 30ch e sobre as regras de inputs numéricos do mesmo arquivo.
 - Cache-busting atualizado no `index.html`:
-  - `uniform-fields.css?rev=20270102-barra-pagamento-v1`
-  - `sales-workbench.js?rev=20270102-barra-pagamento-v1`
+  - `uniform-fields.css?rev=20270102-barra-pagamento-v3`
+  - `sales-workbench.js?rev=20270102-barra-pagamento-v3`
 
 ## Arquivos e backup
-- Backup antes da alteração e cópias finais: `/home/backups/atualpecas/barra-pagamento-balcao-20270102/` (`sales-workbench.js.before/.after`, `uniform-fields.css.before/.after`, `index.html.before/.after`).
+- Backup original antes da alteração: `/home/backups/atualpecas/barra-pagamento-balcao-20270102/`.
+- Backups intermediários/finais: `/home/backups/atualpecas/barra-pagamento-balcao-v2-20270102/` (antes da inclusão dos botões) e `/home/backups/atualpecas/barra-pagamento-balcao-v3-20270102/` (antes da revisão final das larguras iguais), cada um com `.before/.after` de `sales-workbench.js`, `uniform-fields.css` e `index.html`.
 - Cópias versionadas: `coletor-windows-20261231/static/sales-workbench.js`, `coletor-windows-20261231/static/uniform-fields.css`, `coletor-windows-20261231/static/index.html`.
 - Patch: `coletor-windows-20261231/barra_pagamento_balcao_20270102.patch`.
 
 ## Validação
 - `node --check` em `sales-workbench.js`: OK.
 - Publicação dos 3 estáticos no container do painel, `chown 1000:1000`, hash local x produção conferido.
+- Observação no navegador (com `ignoreCache`, viewport 1116 px, card 428 px):
+  - padrão (Vendedor, Pagamento, Cancelar, Salvar, Finalizar e imprimir): barra 406 × 56 px, 5 itens iguais ~73,9 × 38 px, todos dentro, sem overflow horizontal;
+  - com Pagamento = Dinheiro (6 itens): barra 406 × 56 px, todos ~60,8 × 38 px, dentro, sem overflow.
 - Painel reiniciado apenas `atual-pecas-basic-panel-primary-1`; `/health` → `{"status":"ok","service":"Atual Peças · Painel Operacional"}`.
 - Nenhuma alteração em banco, bot-api ou outras stacks.
 
