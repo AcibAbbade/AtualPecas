@@ -1,0 +1,41 @@
+--- a/panel_bot_catalog_api.py
++++ b/panel_bot_catalog_api.py
+@@ -992,7 +992,18 @@
+             _set_read_query_limits(conn)
+             _require_catalog_ready(conn)
+             rows = conn.execute(
+-                "SELECT alias FROM bot_product_aliases WHERE active=TRUE"
++                """SELECT alias FROM bot_product_aliases WHERE active=TRUE
++                   UNION ALL
++                   SELECT btrim(tag) AS alias
++                   FROM product_categories c
++                   CROSS JOIN LATERAL unnest(c.normalization_tags) AS tag
++                   WHERE c.active=TRUE AND c.bot_enabled=TRUE
++                     AND NULLIF(btrim(tag),'') IS NOT NULL
++                   UNION ALL
++                   SELECT btrim(c.name) AS alias
++                   FROM product_categories c
++                   WHERE c.active=TRUE AND c.bot_enabled=TRUE
++                     AND NULLIF(btrim(c.name),'') IS NOT NULL"""
+             ).fetchall()
+         for row in rows:
+             raw_alias = row.get("alias") if isinstance(row, dict) else row[0]
+--- a/atual_consulta_catalogo_final.py
++++ b/atual_consulta_catalogo_final.py
+@@ -5840,7 +5840,15 @@
+                      if isinstance(categoria, dict)]
+             if not nomes or any(not isinstance(categoria, dict) for categoria, _alias in corr):
+                 return None
+-            prioritarias = all(nome in PANEL_PRIORITY_CATEGORY_NAMES for nome in nomes)
++            prioritarias = True
++            for categoria, _alias in corr:
++                if not isinstance(categoria, dict):
++                    prioritarias = False
++                    break
++                nome = str(categoria.get("name") or "")
++                if nome not in PANEL_PRIORITY_CATEGORY_NAMES and panel._categoria_legacy(categoria):
++                    prioritarias = False
++                    break
+             apenas_apelido_custom = all(
+                 panel._normalizar_consulta(alias) in {
+                     panel._normalizar_consulta(valor)

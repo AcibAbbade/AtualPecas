@@ -992,7 +992,18 @@ def create_panel_bot_catalog_router(
             _set_read_query_limits(conn)
             _require_catalog_ready(conn)
             rows = conn.execute(
-                "SELECT alias FROM bot_product_aliases WHERE active=TRUE"
+                """SELECT alias FROM bot_product_aliases WHERE active=TRUE
+                   UNION ALL
+                   SELECT btrim(tag) AS alias
+                   FROM product_categories c
+                   CROSS JOIN LATERAL unnest(c.normalization_tags) AS tag
+                   WHERE c.active=TRUE AND c.bot_enabled=TRUE
+                     AND NULLIF(btrim(tag),'') IS NOT NULL
+                   UNION ALL
+                   SELECT btrim(c.name) AS alias
+                   FROM product_categories c
+                   WHERE c.active=TRUE AND c.bot_enabled=TRUE
+                     AND NULLIF(btrim(c.name),'') IS NOT NULL"""
             ).fetchall()
         for row in rows:
             raw_alias = row.get("alias") if isinstance(row, dict) else row[0]

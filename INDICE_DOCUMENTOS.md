@@ -27,10 +27,11 @@
 | `WA4_ASSISTENTE_FASE1_20270101.md` | Fase 1 do assistente de coleta do WhatsApp 4: verificação de cliente por nome/comercial/telefone/aliases, cliente técnico oculto, confirmação/telefone uma única vez, opção 1, outbox persistente, mesclagem manual de clientes com auditoria/rollback, testes e rollback |
 | `VERIFICACAO_PRODUCAO_GITHUB_20270101.md` | Conferência SHA-256 entre produção (container) e GitHub dos arquivos de código/estáticos do painel; versão 1.2.1 |
 | `BOT_FALLBACK_TEMPORARIO_20270102.md` | Fallback temporário do bot-api: usa somente a mensagem configurada de fechamento/Ano Novo enquanto vigente e volta ao fallback único original ao expirar, preservando as regras |
-| `BOT_CATALOGO_APELIDOS_20270102.md` | Catálogo do bot e apelidos de produtos: arquitetura ponta a ponta (guarda de escopo, índice do painel, busca SQL/tokens, apelidos, cache por mensagem, precedência, checklist, testes e rollback), famílias de acessórios/plaquinhas/carcaça-aro/câmeras e SQL/patch versionados |
+| `BOT_CATALOGO_APELIDOS_20270102.md` | Catálogo do bot e apelidos de produtos: arquitetura ponta a ponta (guarda de escopo, índice do painel, busca SQL/tokens, apelidos, cache por mensagem, precedência, checklist, testes e rollback), famílias de acessórios/plaquinhas/carcaça-aro/câmeras, gestão manual nas telas e categorias/termos dinâmicos |
+| `WA4_ASSISTENTE_OPCOES_20270102.md` | Coletor WhatsApp 4: pagamento já realizado, palavras pix/din/dinheiro nos pedidos, perguntas clicáveis de retirada/Uber e pagamento via `/api/sendList`, atualização do checkout/snapshot, trigger, testes, backup e rollback |
 | `LOGS_IMPRESSAO_20270101.md` | Gerador de logs de impressão (cliente encontrado S/N, operador atualizou S/N, impressão concluída S/N, data/hora, pedido, impressora/estação, vias, job, detalhes), exportação CSV/TXT/JSON, limpeza manual e retenção automática configurável |
 | `CHANGELOG.md` | Histórico versionado das releases (SemVer); `[1.1.0]` consolidada em 01/01/2027 |
-| `VERSION` | Versão atual do repositório/release (`1.3.0`) |
+| `VERSION` | Versão atual do repositório/release (`1.4.0`) |
 | `RELATORIO_RELEASE_20270101.md` | Relatório completo da release v1.1.0: todas as alterações, método adotado, prevenção de falhas, rollback e anexo de commits |
 | `coletor-windows-20261231/MANIFEST_SHA256.txt` | Manifesto SHA-256 dos fontes/documentos para conferência na recuperação |
 | `MEMORIA_ATUALPECAS_20261231.md` | Memória consolidada do projeto em 31/12/2026 (ambiente, bot, impressão, pendências) |

@@ -94,6 +94,13 @@ Fluxo da consulta de categoria:
    - para telas/baterias, o fluxo legado continua respondendo consultas normais (ex.: `tela A51`, `bateria A51`); apelidos de operador nesses produtos são resolvidos pelo painel para apontar o SKU específico.
 5. Disponibilidade: o bot só cota produtos com `availability_label` disponível; demais casos retornam fallback/indisponível conforme regras existentes.
 
+### 2.5.1 Gestão manual nas telas e categorias dinâmicas (02/01/2027)
+
+- Todo dado comercial consumido pelo bot é o mesmo cadastrado nas telas do painel: categoria ativa/visível/habilitada para o bot, **Termos de normalização** (`normalization_tags`), produto ativo/preço/disponibilidade, **Apelidos para busca** do produto (`metadata.search_tags`), **Apelidos de produtos** (`bot_product_aliases`) e visibilidade do catálogo de Pedidos. Nenhuma lista paralela de produtos/categorias é mantida no bot.
+- O endpoint leve `GET /api/bot/panel-catalog/alias-match` agora confere também os `normalization_tags` e nomes de categorias ativas/habilitadas no bot; assim, um termo novo cadastrado manualmente em **Termos de normalização** passa pela guarda de escopo sem alteração de código.
+- `_resolver_categoria_painel_prioritaria` aceita dinamicamente qualquer categoria **não legada** presente no índice do painel (mantendo `tela`/`bateria` no fluxo legado, salvo apelido de operador). Categorias novas criadas/habilitadas nas telas passam a ser respondidas pelo painel sem precisar editar `PANEL_PRIORITY_CATEGORY_NAMES`.
+- Testes: `alias-match` reconheceu o termo `estrutura do celular` (categoria Frames e aros) e recusou termo inexistente; `falante de música M52` (categoria fora da lista antiga) passou a ser resolvida por `responder_catalogo_painel`.
+
 ### 2.6 Apelidos de produtos (painel → bot)
 
 - Tela do painel: `bot-panel.js` → aba **Apelidos de produtos** (`Normalização de produtos`), busca em `/api/products` e grava via `POST /api/bot/product-aliases`.
@@ -142,7 +149,7 @@ Arquivo: `coletor-windows-20261231/bot_catalogo_apelidos_20270102.sql` (idempote
 ## 5. Checklist para futuras alterações
 
 1. **Nova família/categoria**: cadastrar/ajustar `product_categories.normalization_tags` (sinônimos) e garantir `active=true`, `bot_enabled=true` e visibilidade em `order_catalog_category_visibility_overrides`.
-2. **Nova família não legada**: adicionar o nome exato em `PANEL_PRIORITY_CATEGORY_NAMES` (`atual_consulta_catalogo_final.py`) para o roteamento prioritário do painel.
+2. **Nova família não legada**: basta cadastrar/habilitar a categoria e seus termos nas telas (o roteamento prioritário do painel aceita dinamicamente categorias não legadas); `PANEL_PRIORITY_CATEGORY_NAMES` permanece como lista de compatibilidade.
 3. **Novo termo genérico de peça**: incluir em `_TERMOS_PECA_CONHECIDA` (`waha.py`) e, se for categoria sem vínculo de aparelho, em `NON_DEVICE_SEARCH_CATEGORY_KEYS`/`CATEGORY_SEARCH_SYNONYMS` (`main.py`).
 4. **Categoria textual**: avaliar inclusão em `TEXT_SEARCH_FALLBACK_CATEGORIES` (`main.py`) para fallback de busca por tokens/apelidos.
 5. **Apelido de produto**: cadastrar preferencialmente frases que o cliente realmente digita; o bot normaliza acentos/pontuação e casa o apelido como frase (fronteira de palavra). Após salvar no painel, testar a próxima mensagem de prévia (não precisa reiniciar).

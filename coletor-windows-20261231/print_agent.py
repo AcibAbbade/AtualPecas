@@ -940,6 +940,46 @@ def incoming_order_message(message, expected_sender):
     return message_id[:240], sender, text, int(match[1]) if match else None, occurred_at
 
 
+def _payment_text_key(value):
+    text = unicodedata.normalize("NFKD", str(value or ""))
+    text = "".join(char for char in text if not unicodedata.combining(char)).casefold()
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", text).split())
+
+
+def _payment_hint_from_text(value):
+    """Recognize payment words (pix/din/dinheiro) without rejecting the order."""
+    folded = _payment_text_key(value)
+    if not folded:
+        return None
+    has_pix = bool(re.search(r"\bpix\b", folded))
+    has_cash = bool(re.search(r"\b(?:dinheiro|din|especie|cash)\b", folded))
+    marker = bool(re.search(
+        r"(?:^|\s)(?:"
+        r"pagamento(?:\s+(?:confirmado|realizado|recebido|pago))?|"
+        r"pago(?:\s+(?:confirmado|realizado|no|em|via|com))?|"
+        r"forma\s+de\s+pagamento|meio\s+de\s+pagamento|recebimento|"
+        r"no\s+pix|via\s+pix|em\s+pix|"
+        r"no\s+dinheiro|em\s+dinheiro|via\s+dinheiro|em\s+especie|especie"
+        r")(?:\s|$)", folded))
+    if not marker and folded not in {"pix", "din", "dinheiro", "especie"}:
+        return None
+    if has_pix and has_cash:
+        return None
+    if has_pix:
+        return "pix"
+    if has_cash:
+        return "dinheiro"
+    return "nao_informado"
+
+
+def _payment_method_label(value):
+    return {
+        "pix": "Pix",
+        "dinheiro": "Dinheiro",
+        "nao_informado": "Pago · meio não informado",
+    }.get(str(value or ""), str(value or ""))
+
+
 def parse_text_order(text):
     lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
     if len(lines) > 1 and lines[0].casefold() == "pedido" and re.search(r"recebido\s+e\s+organizado\s*:", lines[1], re.I):
@@ -955,6 +995,29 @@ def parse_text_order(text):
     origin = None
     customer_phone = None
     payment_method = None
+    customer_name = header[2].strip()
+
+    def set_payment_hint(hint):
+        nonlocal payment_method
+        if hint not in {"pix", "dinheiro", "nao_informado"}:
+            return
+        if payment_method in (None, hint):
+            payment_method = hint
+        elif payment_method == "nao_informado":
+            payment_method = hint
+        elif hint != "nao_informado":
+            payment_method = None
+
+    header_payment = re.search(
+        r"(?:\s*[-–—|/(]\s*|\s+(?:pagamento\s*:?\s*)?)"
+        r"(?P<hint>pix|din(?:heiro)?|esp[eé]cie)\s*[)\]]?\s*$",
+        customer_name, re.I)
+    if header_payment:
+        hinted = _payment_hint_from_text(header_payment.group("hint"))
+        candidate_name = customer_name[:header_payment.start()].strip(" -–—|/(")
+        if hinted and len(candidate_name) >= 2:
+            customer_name = candidate_name
+            set_payment_hint(hinted)
     while len(lines) > 1:
         match = re.fullmatch(r"Origem:\s*(presencial|whatsapp|balcão|balcao)", lines[1], re.I)
         if match and not origin:
@@ -968,37 +1031,51 @@ def parse_text_order(text):
                 raise HTTPException(422, "Informe o celular com país e DDD")
             del lines[1]
             continue
-        if not payment_method and lines[1].casefold() == "pagamento confirmado":
-            payment_method = "nao_informado"
-            del lines[1]
-            continue
-        match = re.fullmatch(r"Pagamento\s+confirmado:\s*(pix|dinheiro)", lines[1], re.I)
-        if match and not payment_method:
-            payment_method = match[1].lower()
-            del lines[1]
-            continue
+        if not re.match(r"^\s*(?:\d+\s*;|-\s+1\s+)", lines[1]):
+            hint = _payment_hint_from_text(lines[1])
+            if hint is not None:
+                set_payment_hint(hint)
+                del lines[1]
+                continue
         break
+    item_lines = []
+    for line in lines[1:]:
+        if not re.match(r"^\s*(?:\d+\s*;|-\s+1\s+)", line):
+            hint = _payment_hint_from_text(line)
+            if hint is not None:
+                set_payment_hint(hint)
+                continue
+        item_lines.append(line)
+    lines = [lines[0]] + item_lines
     if not 2 <= len(lines) <= 101:
         raise HTTPException(422, "Informe de 1 a 100 itens")
     items = []
     for number, line in enumerate(lines[1:], 1):
         # The WhatsApp list shows one amount. Only one unit is unambiguous.
-        bullet = re.fullmatch(r"-\s+1\s+([^;]{1,220}?)\s+\u2014\s+R\$\s*([0-9.,]+)", line)
+        bullet = re.fullmatch(
+            r"-\s+1\s+([^;]{1,220}?)\s+\u2014\s+R\$\s*([0-9.,]+)"
+            r"(?:\s*(?:[-–—|/]\s*)?(?P<payhint>(?:pagamento\s*:?\s*)?(?:pix|din(?:heiro)?|esp[eé]cie)))?\s*",
+            line, re.I)
         if bullet and "R$" not in bullet[1] and "\u2014" not in bullet[1]:
+            if bullet.group("payhint"):
+                set_payment_hint(_payment_hint_from_text(bullet.group("payhint")))
             line = f"1;{bullet[1]};{bullet[2]}"
         match = re.fullmatch(
             r"([1-9][0-9]{0,8})\s*;\s*([^;]{1,220}?)\s*;\s*(?:R\$\s*)?"
-            r"([0-9]{1,10}|[0-9]{1,3}(?:\.[0-9]{3}){1,3}),([0-9]{2})",
-            line,
+            r"([0-9]{1,10}|[0-9]{1,3}(?:\.[0-9]{3}){1,3}),([0-9]{2})"
+            r"(?:\s*(?:[-–—|/]\s*)?(?P<payhint>(?:pagamento\s*:?\s*)?(?:pix|din(?:heiro)?|esp[eé]cie)))?\s*",
+            line, re.I,
         )
         if not match or not match[2].strip():
             raise HTTPException(422, f"Confira quantidade, descrição e valor do item {number}")
+        if match.group("payhint"):
+            set_payment_hint(_payment_hint_from_text(match.group("payhint")))
         price = Decimal(match[3].replace(".", "") + "." + match[4])
         if price <= 0:
             raise HTTPException(422, f"O valor do item {number} precisa ser positivo")
         items.append((int(match[1]), match[2].strip(), price))
     order_number = int(header[1]) if header[1] else None
-    return header[2].strip(), origin, items, customer_phone, order_number, payment_method
+    return customer_name, origin, items, customer_phone, order_number, payment_method
 
 
 def _lookup_key(column):
@@ -1125,10 +1202,157 @@ def _resolve_wa4_customer(cur, literal, phone):
     return {"status": "not_found", "customer": None, "candidates": []}
 
 
-def _assistant_outbox_add(outbox, sender, text):
+def _assistant_outbox_add(outbox, sender, text, *, list_payload=None):
     if outbox is None or not text:
         return
-    outbox.append({"sender": str(sender), "chat_id": str(sender) + "@c.us", "text": str(text)})
+    item = {"sender": str(sender), "chat_id": str(sender) + "@c.us", "text": str(text)}
+    if isinstance(list_payload, dict):
+        item["message_kind"] = "list"
+        item["list_payload"] = list_payload
+    else:
+        item["message_kind"] = "text"
+    outbox.append(item)
+
+
+def _order_question_payload(order_number, kind):
+    if kind == "pickup":
+        title = f"Pedido #{order_number} · Como o cliente vai receber?"
+        description = "Escolha Retirada ou Uber."
+        section_title = "Entrega"
+        rows = [
+            {"title": "Retirada", "description": "Cliente retira na loja", "rowId": "pickup_retirada"},
+            {"title": "Uber", "description": "Entrega por Uber", "rowId": "pickup_uber"},
+        ]
+        text = f"Pedido #{order_number}: como o cliente vai receber? Opções: Retirada ou Uber."
+    else:
+        title = f"Pedido #{order_number} · Forma de pagamento?"
+        description = "Pagamento já confirmado. Escolha Pix ou Dinheiro para registrar."
+        section_title = "Pagamento"
+        rows = [
+            {"title": "Pix", "description": "Pago no Pix", "rowId": "payment_pix"},
+            {"title": "Dinheiro", "description": "Pago em dinheiro", "rowId": "payment_dinheiro"},
+        ]
+        text = (
+            f"Pedido #{order_number}: qual a forma de pagamento? "
+            "Pagamento já confirmado. Opções: Pix ou Dinheiro."
+        )
+    return text, {
+        "message": {
+            "title": title,
+            "description": description,
+            "footer": "Atual Peças · WhatsApp 4",
+            "button": "Escolher",
+            "sections": [{"title": section_title, "rows": rows}],
+        }
+    }
+
+
+def _assistant_order_question_add(outbox, sender, order_number, kind):
+    text, payload = _order_question_payload(order_number, kind)
+    _assistant_outbox_add(outbox, sender, text, list_payload=payload)
+
+
+def _order_metadata_update(cur, order_id, patch):
+    cur.execute("""UPDATE customer_orders SET metadata=coalesce(metadata,'{}'::jsonb) || %s::jsonb,
+        updated_at=now() WHERE id=%s""", (json.dumps(patch), order_id))
+
+
+def _pending_order_question(cur, sender, pending_key, sent_key):
+    if pending_key not in {"wa4_pickup_pending", "wa4_payment_pending"}:
+        raise ValueError("pending_key inválida")
+    if sent_key not in {"wa4_pickup_question_sent", "wa4_payment_question_sent"}:
+        raise ValueError("sent_key inválida")
+    return cur.execute(f"""SELECT o.id,o.order_number,o.metadata,cc.payment_method,
+            cc.total_paid,cc.wa4_queue_id
+        FROM customer_orders o
+        JOIN customer_order_checkouts cc ON cc.order_id=o.id
+        JOIN print_agent_queue q ON q.id=cc.wa4_queue_id AND q.sender=%s
+        WHERE o.metadata->>'wa4_sender'=%s
+          AND COALESCE(o.metadata->>'{pending_key}','false')='true'
+          AND COALESCE(o.metadata->>'{sent_key}','false')='true'
+          AND o.status<>'cancelado'
+        ORDER BY o.updated_at DESC, o.id DESC
+        LIMIT 1 FOR UPDATE OF o, cc""", (sender, sender)).fetchone()
+
+
+def _handle_order_question_reply(cur, sender, reply, outbox):
+    norm = _normalize_customer_key(reply)
+    if not norm:
+        return False
+    pickup = _pending_order_question(
+        cur, sender, "wa4_pickup_pending", "wa4_pickup_question_sent")
+    if pickup:
+        if re.search(r"\b(?:retirada|retirar|retira)\b", norm) or "cliente retira" in norm:
+            choice, label, pickup_method, notes = "retirada", "Retirada", "cliente", "Retirada na loja"
+        elif re.search(r"\buber\b", norm):
+            choice, label, pickup_method, notes = "uber", "Uber", "uber", "Entrega por Uber"
+        else:
+            choice = None
+        if choice:
+            cur.execute("""UPDATE customer_order_checkouts SET pickup_method=%s,pickup_notes=%s
+                WHERE order_id=%s""", (pickup_method, notes, pickup["id"]))
+            meta = pickup["metadata"] or {}
+            payment_pending = meta.get("wa4_payment_pending") in (True, "true")
+            patch = {
+                "wa4_pickup_pending": False,
+                "wa4_pickup_question_sent": False,
+                "wa4_pickup_choice": choice,
+                "wa4_pickup_label": label,
+            }
+            if payment_pending:
+                patch["wa4_payment_question_sent"] = True
+            _order_metadata_update(cur, pickup["id"], patch)
+            cur.execute("""INSERT INTO audit_events(event_type,entity_type,entity_id,payload)
+                VALUES ('wa4_order_pickup_updated','customer_order',%s,%s::jsonb)""",
+                (pickup["id"], json.dumps({
+                    "pickup_method": pickup_method, "choice": choice,
+                    "sender": sender, "source": "wa4_assistant"})))
+            if payment_pending:
+                _assistant_order_question_add(outbox, sender, pickup["order_number"], "payment")
+            else:
+                _assistant_outbox_add(
+                    outbox, sender,
+                    f"Pedido #{pickup['order_number']} · {label} registrada. "
+                    f"Pagamento já confirmado ({_payment_method_label(pickup.get('payment_method'))}).")
+            return True
+    payment = _pending_order_question(
+        cur, sender, "wa4_payment_pending", "wa4_payment_question_sent")
+    if payment:
+        if re.search(r"\bpix\b", norm):
+            choice, label = "pix", "Pix"
+        elif re.search(r"\b(?:dinheiro|din|especie)\b", norm):
+            choice, label = "dinheiro", "Dinheiro"
+        else:
+            choice = None
+        if choice:
+            _order_metadata_update(cur, payment["id"], {
+                "wa4_payment_pending": False,
+                "wa4_payment_question_sent": False,
+                "wa4_payment_question_answered": True,
+                "wa4_payment_choice": choice,
+                "wa4_payment_label": label,
+            })
+            if choice == "pix":
+                cur.execute("""UPDATE customer_order_checkouts SET payment_method='pix',
+                    cash_received=NULL,cash_change=NULL WHERE order_id=%s""", (payment["id"],))
+            else:
+                cur.execute("""UPDATE customer_order_checkouts SET payment_method='dinheiro',
+                    cash_received=total_paid,cash_change=0 WHERE order_id=%s""", (payment["id"],))
+            cur.execute("""UPDATE print_agent_queue SET payload_snapshot=CASE
+                WHEN payload_snapshot IS NULL THEN NULL
+                ELSE jsonb_set(payload_snapshot,'{order,payment_method}',to_jsonb(%s::text),true)
+                END WHERE order_id=%s""", (choice, payment["id"]))
+            cur.execute("""INSERT INTO audit_events(event_type,entity_type,entity_id,payload)
+                VALUES ('wa4_order_payment_updated','customer_order',%s,%s::jsonb)""",
+                (payment["id"], json.dumps({
+                    "payment_method": choice, "sender": sender,
+                    "source": "wa4_assistant"})))
+            _assistant_outbox_add(
+                outbox, sender,
+                f"Pedido #{payment['order_number']} · Pagamento registrado: {label} "
+                "(já considerado pago).")
+            return True
+    return False
 
 
 def _update_pending_order_reported(cur, session, *, reported_name=None, reported_phone=None):
@@ -1328,6 +1552,8 @@ def _handle_assistant_reply(cur, sender, text, outbox, now_ts=None, message_id=N
 
     if not reply:
         return False
+    if _handle_order_question_reply(cur, sender, reply, outbox):
+        return handled(None)
     norm = _normalize_customer_key(reply)
     session = _active_assistant_session(cur, sender)
     if not session:
@@ -1553,7 +1779,9 @@ def _register_text_order(cur, queue_id, selected_origin, operator, automatic=Fal
     origin = declared_origin or selected_origin
     if selected_payment and declared_payment and selected_payment != declared_payment:
         raise HTTPException(422, "A forma de pagamento escolhida difere da mensagem")
-    payment = selected_payment or declared_payment
+    # Em pedidos numerados já pagos, palavras de pagamento na mensagem são
+    # apenas anotação da vendedora; não podem bloquear o vínculo do pedido.
+    payment = selected_payment or (declared_payment if not (automatic and order_number) else None)
     if payment == "nao_informado" and (order_number or not automatic or not entry.get("wa4_key_hash")):
         raise HTTPException(409, "Conferir pagamento declarado")
     if not payment and not order_number and not pending_intake:
@@ -1721,6 +1949,20 @@ def _register_text_order(cur, queue_id, selected_origin, operator, automatic=Fal
                     _add_contact_alias(cur, customers[0]["id"], "telefone", customer_phone)
             _relink_pending_orders_for_customer(
                 cur, entry["sender"], customers[0], reported_name, customer_phone, order["id"])
+        if not order_number:
+            payment_pending = payment not in {"pix", "dinheiro"}
+            number_row = cur.execute(
+                "SELECT order_number FROM customer_orders WHERE id=%s", (order["id"],)).fetchone()
+            question_number = number_row["order_number"] if number_row else order.get("order_number")
+            _order_metadata_update(cur, order["id"], {
+                "wa4_sender": entry["sender"],
+                "wa4_pickup_pending": True,
+                "wa4_pickup_question_sent": True,
+                "wa4_payment_pending": payment_pending,
+                "wa4_payment_question_sent": False,
+            })
+            _assistant_order_question_add(
+                assistant_outbox, entry["sender"], question_number, "pickup")
     return {"order_id": order["id"], "queue_id": queue_id}
 
 
@@ -1822,7 +2064,8 @@ def _dispatch_assistant_outbox(limit=20):
                 cur.execute("""UPDATE wa4_assistant_outbox SET status='failed',
                     last_error='expirada sem envio', updated_at=now()
                     WHERE status='pending' AND created_at <= now() - interval '20 minutes'""")
-                rows = cur.execute("""SELECT id,sender,chat_id,text,attempts FROM wa4_assistant_outbox
+                rows = cur.execute("""SELECT id,sender,chat_id,text,attempts,message_kind,list_payload
+                    FROM wa4_assistant_outbox
                     WHERE status='pending' ORDER BY id LIMIT %s FOR UPDATE SKIP LOCKED""",
                     (limit,)).fetchall()
                 for row in rows:
@@ -1830,8 +2073,19 @@ def _dispatch_assistant_outbox(limit=20):
                         attempts=attempts+1, updated_at=now() WHERE id=%s""", (row["id"],))
             for row in rows:
                 try:
-                    waha_get("/api/sendText", RECEIVER_HOST, post=True, payload={
-                        "session": SESSION, "chatId": row["chat_id"], "text": row["text"]})
+                    sent = False
+                    if row.get("message_kind") == "list" and isinstance(row.get("list_payload"), dict):
+                        try:
+                            waha_get("/api/sendList", RECEIVER_HOST, post=True, payload={
+                                "session": SESSION, "chatId": row["chat_id"], **row["list_payload"]})
+                            sent = True
+                        except Exception as list_exc:
+                            logger.warning(
+                                "Falha ao enviar lista do assistente WA4; usando texto: %s",
+                                type(list_exc).__name__)
+                    if not sent:
+                        waha_get("/api/sendText", RECEIVER_HOST, post=True, payload={
+                            "session": SESSION, "chatId": row["chat_id"], "text": row["text"]})
                     with conn.transaction():
                         cur.execute("""UPDATE wa4_assistant_outbox SET status='sent',
                             sent_at=now(), last_error=NULL, updated_at=now() WHERE id=%s""",
@@ -2281,7 +2535,7 @@ def _sync_pages(conn, receive_only, keys_ready):
                 if declared is None and not numbered:
                     selected_payment = "nao_informado"
             elif prospective:
-                if (declared not in (None, "nao_informado", "pix") or not stable_id or row[4].timestamp() <= future[row[1]]
+                if (declared not in (None, "nao_informado", "pix", "dinheiro") or not stable_id or row[4].timestamp() <= future[row[1]]
                         or cur.execute("""SELECT 1 FROM print_agent_queue WHERE id<>%s AND
                             (sender=%s OR sender IS NULL) AND (message_id=%s OR right(message_id,length(%s))=%s
                             OR wa4_key_hash=%s) LIMIT 1""",(entry["id"],row[1],stable_id,"_"+stable_id,
@@ -2336,10 +2590,13 @@ def _sync_pages(conn, receive_only, keys_ready):
                     FROM public.print_agent_receiver_sync_state c
                     WHERE p.sender=c.sender AND p.sender=%s""",(sender,))
         for item in outbox:
-            cur.execute("""INSERT INTO wa4_assistant_outbox(sender,chat_id,text)
-                VALUES (%s,%s,%s)""",
+            cur.execute("""INSERT INTO wa4_assistant_outbox
+                (sender,chat_id,text,message_kind,list_payload)
+                VALUES (%s,%s,%s,%s,%s::jsonb)""",
                 (item.get("sender") or str(item.get("chat_id") or "").split("@")[0],
-                 item.get("chat_id"), item.get("text")))
+                 item.get("chat_id"), item.get("text"),
+                 item.get("message_kind") or "text",
+                 json.dumps(item.get("list_payload")) if item.get("list_payload") is not None else None))
     return {"_invalidate": registered, "_assistant_outbox": outbox,
             "numbered_only": restricted, "ready": True, "connected": True, "busy": False, "inserted": inserted,
             "redacted": redacted, "bot_numbers": bots, "checked": checked, "failed": failed,

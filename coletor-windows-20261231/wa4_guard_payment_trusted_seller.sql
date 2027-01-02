@@ -1,13 +1,31 @@
+-- Atualizado em 02/01/2027: mantém a regra de vendedora confiável e permite
+-- somente a correção nao_informado -> pix|dinheiro respondida nas opções do assistente.
 CREATE OR REPLACE FUNCTION public.wa4_guard_payment()
  RETURNS trigger
  LANGUAGE plpgsql
  SET search_path TO 'pg_catalog'
 AS $function$
 BEGIN
- IF TG_OP='UPDATE' AND (OLD.wa4_queue_id IS NOT NULL OR NEW.wa4_queue_id IS NOT NULL)
- AND ROW(OLD.wa4_queue_id,OLD.order_id,OLD.payment_method,OLD.total_paid) IS DISTINCT FROM
- ROW(NEW.wa4_queue_id,NEW.order_id,NEW.payment_method,NEW.total_paid) THEN
-  RAISE EXCEPTION 'immutable WA4 payment';
+ IF TG_OP='UPDATE' AND (OLD.wa4_queue_id IS NOT NULL OR NEW.wa4_queue_id IS NOT NULL) THEN
+  IF ROW(OLD.wa4_queue_id,OLD.order_id,OLD.payment_method,OLD.total_paid) IS DISTINCT FROM
+     ROW(NEW.wa4_queue_id,NEW.order_id,NEW.payment_method,NEW.total_paid) THEN
+   IF NOT (
+     OLD.wa4_queue_id=NEW.wa4_queue_id
+     AND OLD.order_id=NEW.order_id
+     AND OLD.total_paid=NEW.total_paid
+     AND OLD.payment_method='nao_informado'
+     AND NEW.payment_method IN ('pix','dinheiro')
+     AND EXISTS (
+       SELECT 1 FROM public.customer_orders o
+       WHERE o.id=NEW.order_id
+         AND o.metadata->>'wa4_payment_pending'='false'
+         AND o.metadata->>'wa4_payment_question_answered'='true'
+         AND o.metadata->>'wa4_payment_choice'=NEW.payment_method
+     )
+   ) THEN
+    RAISE EXCEPTION 'immutable WA4 payment';
+   END IF;
+  END IF;
  END IF;
  IF TG_OP='INSERT' AND NEW.wa4_queue_id IS NOT NULL THEN
   PERFORM 1 FROM public.print_agent_queue q WHERE q.id=NEW.wa4_queue_id AND q.order_id=NEW.order_id

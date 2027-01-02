@@ -5840,7 +5840,15 @@ def _resolver_categoria_painel_prioritaria(chat_id, mensagem, contexto, gate):
                      if isinstance(categoria, dict)]
             if not nomes or any(not isinstance(categoria, dict) for categoria, _alias in corr):
                 return None
-            prioritarias = all(nome in PANEL_PRIORITY_CATEGORY_NAMES for nome in nomes)
+            prioritarias = True
+            for categoria, _alias in corr:
+                if not isinstance(categoria, dict):
+                    prioritarias = False
+                    break
+                nome = str(categoria.get("name") or "")
+                if nome not in PANEL_PRIORITY_CATEGORY_NAMES and panel._categoria_legacy(categoria):
+                    prioritarias = False
+                    break
             apenas_apelido_custom = all(
                 panel._normalizar_consulta(alias) in {
                     panel._normalizar_consulta(valor)

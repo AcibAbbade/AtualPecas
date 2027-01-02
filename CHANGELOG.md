@@ -3,6 +3,27 @@
 Formato inspirado em Keep a Changelog e Versionamento Semântico (SemVer).
 Escopo deste changelog: painel operacional (`atual-pecas-basic`), atendimento automático (Canais WhatsApp/WA4) e coletor de impressão.
 
+## [1.4.0] - 2027-01-02
+
+### Added
+- **Coletor WhatsApp 4 — pagamento já realizado e palavras de pagamento:** `parse_text_order` aceita `pix`, `din`, `dinheiro`, `espécie` e indicações de pagamento em qualquer linha, sufixo de item (`- Pix`), cabeçalho (`- Pix:`) ou lista com marcador, sem rejeitar o pedido; pedidos automáticos de vendedora autorizada seguem pagos (`pix`, `dinheiro` ou `nao_informado`); pedidos numerados já pagos ignoram anotação divergente de meio.
+- **Perguntas com opções clicáveis no coletor:** após o pedido novo, o assistente pergunta entrega (`Retirada` / `Uber`) e, quando o meio não foi declarado, pagamento (`Pix` / `Dinheiro`) via `/api/sendList` do WAHA (GOWS CORE), com fallback para texto; respostas por clique ou digitação atualizam `customer_order_checkouts` (`pickup_method`, `pickup_notes`, `payment_method`, `cash_received`, `cash_change`), o snapshot do cupom e gravam auditoria. Sessões de verificação de cliente continuam funcionando em paralelo.
+- Migração aditiva `coletor-windows-20261231/wa4_assistant_opcoes_20270102.sql` (`wa4_assistant_outbox.message_kind/list_payload` e exceção estreita no trigger `wa4_guard_payment` apenas para `nao_informado → pix|dinheiro` com prova no metadata do pedido).
+- **Gestão manual do catálogo do bot:** `alias-match` passou a reconhecer também `normalization_tags` e nomes de categorias ativas/habilitadas cadastrados nas telas; o roteamento prioritário aceita dinamicamente qualquer categoria não legada do índice do painel — funcionários podem criar/editar categorias, termos de normalização, produtos, disponibilidade, apelidos e visibilidade nas telas existentes sem alteração de código.
+- Documentação `WA4_ASSISTENTE_OPCOES_20270102.md`; patches `wa4_assistente_opcoes_20270102.patch` e `bot_categorias_dinamicas_20270102.patch`; atualização de `BOT_CATALOGO_APELIDOS_20270102.md` (seção 2.5.1) e `wa4_guard_payment_trusted_seller.sql`.
+
+### Changed
+- `wa4_assistant_outbox` agora envia listas clicáveis (`message_kind='list'`, `list_payload`) e mantém retry/status; mensagens antigas seguem como texto.
+- Pedido WA4 atualiza `pickup_method` (`cliente` para Retirada, `uber` para Uber) e `payment_method` após resposta, refletindo nas telas de pedido/checkout e no snapshot do cupom.
+- `wa4_guard_payment` preserva a imutabilidade do checkout WA4, permitindo somente a correção de meio de pagamento respondida pelas opções do assistente, com validação das constraints de caixa.
+
+### Fixed
+- Palavras de pagamento nas mensagens das vendedoras (`Pix`, `din`, `dinheiro`) deixaram de gerar erro “Confira quantidade, descrição e valor do item” e de mandar o pedido para conferência.
+- Categorias/termos novos cadastrados manualmente nas telas passam a ser reconhecidos pelo guard e pelo fluxo do painel do bot sem depender de listas fixas no código.
+
+### Tests/backup
+- Testes em transação com rollback no painel e WAHA simulado (sem envio real): parser (Pix/din/dinheiro/sufixos), pedido com Pix + clique Retirada, pedido sem meio + clique Uber + clique Dinheiro (checkout/snapshot), Pagamento: din, coexistência com verificação de cliente e envio de lista pelo outbox; `alias-match`/categoria dinâmica (`estrutura do celular`, `falante de música M52`); 0 registros de teste/aliases. Backups em `/home/backups/atualpecas/wa4-assistente-opcoes-20270102/` e `/home/backups/atualpecas/bot-produtos-apelidos-20270102/`.
+
 ## [1.3.0] - 2027-01-02
 
 ### Added
