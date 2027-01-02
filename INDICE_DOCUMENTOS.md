@@ -37,8 +37,17 @@
 | `reconstrucao/20270102/README.md` | Bundle de reconstrução: snapshots de código (painel, bot-api, admin, filtros), schema-only SQL, inventários, configs, Dockerfiles, compose blueprint, env examples e scripts de backup/saúde, com manifesto SHA-256 próprio |
 | `ENTREGA_PEDIDO_BALCAO_SEM_REIMPRESSAO_20270102.md` | Pedido de balcão já impresso: botão Entregar Pedido movimenta estoque e conclui sem nova impressão/comprovante final; baixa de estoque também para produto de balcão sem contagem prévia (0 → -1) com auditoria, testes transacionais, backup e rollback |
 | `LOGS_IMPRESSAO_20270101.md` | Gerador de logs de impressão (cliente encontrado S/N, operador atualizou S/N, impressão concluída S/N, data/hora, pedido, impressora/estação, vias, job, detalhes), exportação CSV/TXT/JSON, limpeza manual e retenção automática configurável |
+| `documentacao/README.md` | Portal da documentação funcional/técnica completa dentro do projeto (índice, fontes de verdade e regras de manutenção) |
+| `documentacao/REGRAS_COMERCIAIS.md` | Todas as regras comerciais: catálogo, clientes/créditos, pedidos/reservas/pagamento/entrega, estoque/inventário/lista de compras/reposição, fornecedores/ressarcimento, devoluções/trocas/película/garantias, financeiro, promoções, WA4, impressão, permissões e auditoria |
+| `documentacao/COMPORTAMENTO_BOT.md` | Comportamento do bot (WhatsApp 1–3) e do coletor/assistente WhatsApp 4: roteamento, horários, fechamentos, catálogo, apelidos, fallback, pausa humana, promoções, opções clicáveis e admin 666 |
+| `documentacao/CONSTRUCAO_SISTEMA.md` | Arquitetura e construção do sistema: containers/redes, banco/domínios, módulos, autenticação/HMAC/segredos (sem valores), impressão/agente Windows, deploy, backup e recuperação |
+| `documentacao/MINI_GIT.md` | Mini guia Git do projeto: conceitos, comandos, fluxo de alteração, backup, testes, patches, manifesto, SemVer, tags, push, rollback e checklist |
+| `documentacao/ROADMAP.md` | Estado atual, releases recentes, prioridades P0–P3, riscos, pendências, requisitos registrados e proibições |
+| `documentacao/SITE_MAP.md` | Mapa de telas/menus/submenus/modais do painel, portal admin, rotas bot/WAHA/impressão, grupos de API e permissões por área |
+| `documentacao/DOCUMENTACAO_COMPLETA_ATUAL_PECAS.md` | Versão consolidada de toda a documentação de `documentacao/` em um único arquivo |
+| `DOCUMENTACAO_COMPLETA_ATUAL_PECAS_20270102.md` | Cópia consolidada na raiz do repositório (versão 1.5.5, 02/01/2027) |
 | `CHANGELOG.md` | Histórico versionado das releases (SemVer); `[1.1.0]` consolidada em 01/01/2027 |
-| `VERSION` | Versão atual do repositório/release (`1.5.4`) |
+| `VERSION` | Versão atual do repositório/release (`1.5.5`) |
 | `RELATORIO_RELEASE_20270101.md` | Relatório completo da release v1.1.0: todas as alterações, método adotado, prevenção de falhas, rollback e anexo de commits |
 | `coletor-windows-20261231/MANIFEST_SHA256.txt` | Manifesto SHA-256 dos fontes/documentos para conferência na recuperação |
 | `MEMORIA_ATUALPECAS_20261231.md` | Memória consolidada do projeto em 31/12/2026 (ambiente, bot, impressão, pendências) |

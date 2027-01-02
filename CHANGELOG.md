@@ -3,6 +3,20 @@
 Formato inspirado em Keep a Changelog e Versionamento Semântico (SemVer).
 Escopo deste changelog: painel operacional (`atual-pecas-basic`), atendimento automático (Canais WhatsApp/WA4) e coletor de impressão.
 
+## [1.5.5] - 2027-01-02
+
+### Added
+- **Documentação completa do projeto dentro do repositório (`documentacao/`):** regras comerciais completas, comportamento do bot e do coletor WhatsApp 4, construção do sistema, mini guia Git, roadmap e site map, além de `DOCUMENTACAO_COMPLETA_ATUAL_PECAS_20270102.md` consolidado na raiz.
+- **`documentacao/REGRAS_COMERCIAIS.md`:** catálogo/produtos, fornecedores, clientes/aliases/créditos, pedidos/reservas/pagamentos/entrega, estoque/contagem/inventário/mínimos/lista de compras/reposição, fornecedores/ressarcimento de telas, devoluções/trocas/película/cupons/garantias, financeiro/custos/estatísticas/promoções/requisitos, WA4, impressão/cupom, permissões e auditoria.
+- **`documentacao/COMPORTAMENTO_BOT.md`:** canais e roteamento, pipeline da mensagem, horários/almoço/fechamentos programados, catálogo do banco do painel, elegibilidade, roteamento por categorias/modelos/apelidos, formato de resposta, palavras-chave, mensagens programadas, rodapé, fallback, pausa humana e todos os fluxos do WhatsApp 4 (assistente, opções clicáveis, modo somente recepção e admin 666).
+- **`documentacao/CONSTRUCAO_SISTEMA.md`:** arquitetura lógica, containers/redes/portas, banco e domínios, módulos do painel/bot-api/admin, autenticação/proxy HMAC/segredos (sem valores), impressão/agente Windows, deploy, backup e recuperação de desastre.
+- **`documentacao/MINI_GIT.md`:** guia prático de Git, fluxo de trabalho, backup, deploy, testes, patches, manifesto, versionamento SemVer, tags, commit/push, rollback e checklist.
+- **`documentacao/ROADMAP.md`:** estado atual, releases recentes, prioridades P0 (backup/timers/WAHA/coletor), P1–P3, requisitos registrados e proibições.
+- **`documentacao/SITE_MAP.md`:** mapa de menus/submenus/telas/modais do painel, portal administrativo, rotas do bot-api/WAHA/impressão, grupos de API e permissões por área.
+
+### Changed
+- `INDICE_DOCUMENTOS.md`, `RAIO_X_SISTEMA_ATUAL_PECAS_20270102.md` e `coletor-windows-20261231/MANIFEST_SHA256.txt` atualizados; documentação sincronizada no host remoto do projeto.
+
 ## [1.5.4] - 2027-01-02
 
 ### Changed

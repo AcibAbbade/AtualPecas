@@ -1,13 +1,14 @@
 # RAIO X DO SISTEMA — Atual Peças (`atual-pecas-basic`)
 
 **Data do retrato:** 02/01/2027 (horário de Brasília)  
-**Versão do repositório:** 1.5.3 (documentação gerada sobre a produção 1.5.1, com snapshot do painel atualizado pelas correções 1.5.1–1.5.3; ver `VERSION`)  
+**Versão do repositório:** 1.5.5 (documentação gerada sobre a produção 1.5.1, com snapshot do painel atualizado pelas correções 1.5.1–1.5.3 e documentação funcional completa em `documentacao/`; ver `VERSION`)  
 **Escopo:** stack de produção `atual-pecas-basic` no servidor `wyse1` (`192.168.0.152`), incluindo painel operacional, portal administrativo, ingress, banco, Redis, bot-api, WAHA/GOWS, filtros, coletor de impressão, rotinas do host e integrações.
 
 > **Objetivo deste documento:** permitir entender o sistema ponta a ponta e reconstruí-lo em caso de perda total ou parcial (servidor, container, imagem, banco, WAHA, segredos ou coletor Windows).  
 > **Complementos versionados:**
 > - `RAIO_X_INVENTARIO_TECNICO_20270102.md` — inventário detalhado (containers, redes, mounts, variáveis, endpoints, tabelas, assets, timers).
 > - `reconstrucao/20270102/` — snapshot de código/configuração, schema SQL, endpoints, Dockerfiles, compose blueprint e scripts de backup/verificação.
+> - `documentacao/` — regras comerciais completas, comportamento do bot/WA4, construção do sistema, mini guia Git, roadmap e site map.
 > - Documentos de release em `CHANGELOG.md` e `INDICE_DOCUMENTOS.md`.
 
 ---
