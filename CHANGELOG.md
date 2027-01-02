@@ -3,6 +3,13 @@
 Formato inspirado em Keep a Changelog e Versionamento Semântico (SemVer).
 Escopo deste changelog: painel operacional (`atual-pecas-basic`), atendimento automático (Canais WhatsApp/WA4) e coletor de impressão.
 
+## [1.2.3] - 2027-01-02
+
+### Changed
+- **Bot — fallback temporário de Ano Novo:** enquanto o fechamento programado estiver vigente, a resposta de fallback passa a ser **somente a mensagem configurada** do programa de Ano Novo (via `atual_saudacoes.aviso_fechamento`), sem misturar `Vou Verificar` nem campanha/rodapé adicional.
+- Ao expirar o período configurado, o bot volta automaticamente ao **fallback único e original** (`Vou Verificar`), preservando pausa/atendimento humano, pendência, contagem de fallback, follow-up e saudação.
+- Versionado `coletor-windows-20261231/waha.py` (cópia de produção), patch `bot_fallback_temporario_20270102.patch` e documentação `BOT_FALLBACK_TEMPORARIO_20270102.md`; backup `/home/backups/atualpecas/bot-fallback-temporario-20270102/`.
+
 ## [1.2.2] - 2027-01-01
 
 ### Fixed

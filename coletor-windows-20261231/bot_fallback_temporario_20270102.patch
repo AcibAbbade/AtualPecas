@@ -1,0 +1,93 @@
+--- a/waha.py
++++ b/waha.py
+@@ -531,7 +531,9 @@
+     return texto
+ 
+ 
+-def _texto_para_cliente(texto):
++def _texto_para_cliente(texto, *, somente_texto=False):
++    if somente_texto:
++        return str(texto or "").strip()
+     from modules.fallback_sjc import NOTICE
+     if str(texto).strip().endswith(NOTICE):
+         return NOTICE
+@@ -596,6 +598,17 @@
+     return texto
+ 
+ 
++def _mensagem_fallback_temporaria():
++    """Mensagem configurada de fechamento programado (ex.: Ano Novo) para
++    substituir o fallback enquanto estiver vigente, seguindo a mesma regra.
++    Retorna vazio quando expira, voltando ao fallback único e original."""
++    try:
++        from modules.atual_saudacoes import aviso_fechamento
++        return str(aviso_fechamento(_agora_loja()) or "").strip()
++    except Exception:
++        return ""
++
++
+ def _enviar_imagem_promo_pendente(chat_id):
+     try:
+         from modules.atual_estilo import (
+@@ -643,6 +656,7 @@
+         texto = normalizar_resposta_saida(texto)
+         from modules.pending_human_runtime import FALLBACK_TEXT, is_catalog_fallback
+ 
++        fallback_temporario = False
+         if is_catalog_fallback(texto) or _resposta_termina_com_fallback(texto):
+             texto = FALLBACK_TEXT
+             if str(chat_id).startswith("bot-console:"):
+@@ -653,7 +667,12 @@
+                     texto = NOTICE
+                 simulado['ap_preview_question'] = key
+                 salvar_contexto(chat_id, simulado)
+-        preview_capture["messages"].append(_texto_para_cliente(texto))
++            if texto == FALLBACK_TEXT:
++                temporaria = _mensagem_fallback_temporaria()
++                if temporaria:
++                    texto = temporaria
++                    fallback_temporario = True
++        preview_capture["messages"].append(_texto_para_cliente(texto, somente_texto=fallback_temporario))
+         return {"ok": True, "external_send": False, "preview": True}
+ 
+     if _atual_test_mode_enabled():
+@@ -688,13 +707,20 @@
+     fallback_envio = is_catalog_fallback(texto) or _resposta_termina_com_fallback(texto)
+     if not authorize_automatic_reply(_atual_get_session(), chat_id, fallback=fallback_envio):
+         return {"ok": False, "external_send": False, "motivo": "aguardando_intervencao"}
++    fallback_temporario = False
+     if fallback_envio:
+         texto = FALLBACK_TEXT
+         from modules import fallback_sjc as sjc, continuidade as audit
+         if audit.safe(sjc.followup, _atual_get_session(), chat_id):
+             texto = sjc.NOTICE
++        else:
++            temporaria = _mensagem_fallback_temporaria()
++            if temporaria:
++                texto = temporaria
++                fallback_temporario = True
+ 
+-    texto = _aplicar_campanha_no_texto(chat_id, texto, session=_atual_get_session())
++    if not fallback_temporario:
++        texto = _aplicar_campanha_no_texto(chat_id, texto, session=_atual_get_session())
+ 
+     # CORE_BOT_OUTPUT_GUARD
+     # ATUAL_ATTENDANCE_OUTBOUND_WAHA_V1
+@@ -740,7 +766,7 @@
+         _attendance_record_outbound(
+             _attendance_session,
+             chat_id,
+-            texto,
++            FALLBACK_TEXT if fallback_temporario else texto,
+         )
+ 
+     except Exception as _attendance_error:
+@@ -753,7 +779,7 @@
+     payload = {
+         "session": _atual_get_session(),
+         "chatId": chat_id,
+-        "text": _texto_para_cliente(texto),
++        "text": _texto_para_cliente(texto, somente_texto=fallback_temporario),
+     }
+ 
+     from modules.saudacao_p0 import registrar_aceite, tentou
