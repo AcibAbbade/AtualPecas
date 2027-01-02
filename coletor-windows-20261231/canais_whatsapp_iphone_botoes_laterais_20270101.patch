@@ -1,0 +1,33 @@
+--- a/whatsapp_canais_ui.py
++++ b/whatsapp_canais_ui.py
+@@ -206,9 +206,18 @@
+   box-shadow:inset 0 0 0 .1cqw #ffffffcc,inset 0 0 0 .26cqw #101214,inset 0 0 0 .4cqw #3c4043,.55cqw .8cqw 1.25cqw #14181c55;
+   display:flex;position:relative;justify-self:stretch;
+ }
+-body.embedded .phone::before,body.embedded .phone::after{display:block;content:"";position:absolute;width:.4cqw;border-radius:.3cqw;background:linear-gradient(90deg,#2c3033,#d7dadc,#3a3d40);box-shadow:inset 0 0 0 .06cqw #ffffff66;pointer-events:none}
+-body.embedded .phone::before{left:-.54cqw;top:9%;height:2.1cqw;box-shadow:0 3.5cqw #616467,0 7.5cqw #616467}
+-body.embedded .phone::after{right:-.54cqw;top:16%;height:7.2cqw}
++body.embedded .phone::before,body.embedded .phone::after{display:none!important}
++body.embedded .phone > .ip-btn{display:block;position:absolute;width:.55cqw;border-radius:.35cqw;border:.07cqw solid #1b1e20;
++  background:linear-gradient(90deg,#2a2d30 0%,#8d9296 26%,#eef1f3 48%,#9da2a6 70%,#303437 100%);
++  box-shadow:inset .06cqw 0 .12cqw #ffffff99,inset -.06cqw 0 .12cqw #00000055,.22cqw .28cqw .4cqw #00000066;
++  pointer-events:none;z-index:2}
++body.embedded .phone > .ip-btn.ip-action{left:-.72cqw;top:7.2%;height:1.9cqw}
++body.embedded .phone > .ip-btn.ip-vol-up{left:-.72cqw;top:11.2%;height:4.1cqw}
++body.embedded .phone > .ip-btn.ip-vol-down{left:-.72cqw;top:17.6%;height:4.1cqw}
++body.embedded .phone > .ip-btn.ip-power{right:-.72cqw;top:14%;height:7.2cqw}
++body.embedded .phone > .ip-btn.ip-camera{right:-.62cqw;top:39%;height:4.4cqw;width:.46cqw;
++  background:linear-gradient(90deg,#232628,#a7acb0 35%,#e3e6e8 52%,#8b9094 72%,#2a2d30 100%)}
++@media(max-width:520px){body.embedded .phone > .ip-btn.ip-camera{display:none}}
+ body.embedded .display{
+   width:100%;border:.42cqw solid #08090a;border-radius:12% / 6%;
+   padding:1.35cqw 1.5cqw 1.65cqw;gap:.85cqw;flex:1;min-width:0;min-height:0;overflow:hidden;
+@@ -354,7 +363,7 @@
+    ? '<div class="bubble"><b>Pedidos recebidos</b><span class="n">'+fmt(c.total)+'</span><small>'+fmt(c.print_unlinked)+' sem vínculo · '+fmt(c.print_registered)+' vinculados · '+fmt(c.print_prepared)+' cupons preparados</small></div>'
+    : '<div class="bubble"><b>Recebidas</b><span class="n">'+fmt(c.recebidas)+'</span><small>'+fmt(c.hoje_recebidas)+' hoje · '+fmt(c.fallbacks)+' fallback</small></div>'+
+      '<div class="bubble resp"><b>Respostas do bot</b><span class="n">'+fmt(c.respostas)+'</span><small>mês corrente por canal</small></div>';
+-  return '<article class="phone"><div class="display"><div class="notch" aria-hidden="true"></div>'+
++  return '<article class="phone"><span class="ip-btn ip-action" aria-hidden="true"></span><span class="ip-btn ip-vol-up" aria-hidden="true"></span><span class="ip-btn ip-vol-down" aria-hidden="true"></span><span class="ip-btn ip-power" aria-hidden="true"></span><span class="ip-btn ip-camera" aria-hidden="true"></span><div class="display"><div class="notch" aria-hidden="true"></div>'+
+    '<div class="tag">WhatsApp '+c.slot+'</div><div class="nome">'+esc(c.nome)+'</div>'+
+    '<span class="pill '+(c.conectado?'':'off')+'"><i></i>'+esc(c.status)+'</span>'+
+    '<div class="avatar '+cls+'">'+(c.slot===4?'<span class="fallback"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#6b2e8c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg></span>':'<img src="api/whatsapp-canais/foto?session='+encodeURIComponent(c.session)+'" alt="Foto do WhatsApp" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><span class="fallback" hidden>👑</span>')+'</div>'+

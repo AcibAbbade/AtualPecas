@@ -33,3 +33,10 @@
 - Mantidos o gradiente metálico prata/titânio, cantos arredondados, ilha dinâmica com câmera, proporção 9:18,5, espaçamento entre aparelhos e layout integrado à página.
 - Verificado no navegador: 4 iPhones com moldura visivelmente mais fina, sem cortes ou rolagem interna.
 - Patch: `coletor-windows-20261231/canais_whatsapp_iphone_moldura_fina_20270101.patch`; backup `/home/backups/atualpecas/canais-iphone-v3-20270101/`.
+
+## Revisão 4 — botões laterais realistas (01/01/2027)
+
+- Cada iPhone agora tem botões laterais individuais (elementos próprios): **botão de ação**, **volume cima**, **volume baixo** à esquerda e **energia** + **botão de câmera** (lado direito, abaixo) à direita.
+- Acabamento metálico com gradiente (escuro → prata → branco → sombra), borda escura fina, brilho interno e sombra projetada, com alturas e posições distintas como no aparelho real.
+- Pseudos antigos desativados no modo embutido; 5 botões por aparelho (verificado: 5 em cada um dos 4 iPhones).
+- Patch: `coletor-windows-20261231/canais_whatsapp_iphone_botoes_laterais_20270101.patch`; backup `/home/backups/atualpecas/canais-iphone-v4-20270101/`.
