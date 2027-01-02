@@ -1,6 +1,7 @@
 """Print queue for the store's dedicated WhatsApp session."""
 import asyncio
 import base64
+import csv
 import gzip
 import hashlib
 import io
@@ -12,6 +13,7 @@ import re
 import secrets
 import time
 import unicodedata
+from zoneinfo import ZoneInfo
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import zipfile
 from datetime import datetime, timedelta, timezone
@@ -33,11 +35,13 @@ from . import windows_collector as win
 router = APIRouter(prefix="/api/print-agent")
 logger = logging.getLogger(__name__)
 SESSION = "atual-04"
-AGENT_VERSION = "20261231.15"
+AGENT_VERSION = "20270101.1"
 NETWORK_SCAN_SETTING = "wa4_windows_scan_request_v1"
 NETWORK_MANUAL_SETTING = "wa4_windows_manual_network_printers_v1"
 TEST_PRINT_SETTING = "wa4_windows_test_print_v1"
 COLLECTION_ASSISTANT_SETTING = "wa4_collection_assistant_v1"
+PRINT_LOG_SETTING = "print_agent_print_log_settings"
+PRINT_LOG_RETENTION_OPTIONS = (7, 15, 30, 60, 90, 180, 365)
 TEST_PRINT_TTL_SECONDS = 180
 RECEIVER_HOST = "waha"
 SETTING = "print_agent_settings"
@@ -58,6 +62,15 @@ class PrintSettings(BaseModel):
 
 class CollectionAssistantIn(BaseModel):
     enabled: bool
+
+
+class PrintLogSettings(BaseModel):
+    retention_days: Literal[7, 15, 30, 60, 90, 180, 365] | None = 90
+
+
+class PrintLogClearIn(BaseModel):
+    clear_all: bool = False
+    older_than_days: int | None = Field(default=None, ge=1, le=3650)
 
 
 class PrinterDevice(BaseModel):
@@ -141,6 +154,36 @@ def load_settings(cur):
     row = cur.execute("SELECT valor FROM app_settings WHERE chave=%s", (SETTING,)).fetchone()
     settings = PrintSettings.model_validate_json(row["valor"]) if row else PrintSettings()
     return settings.model_copy(update={"copies": 2})
+
+
+def load_print_log_settings(cur):
+    row = cur.execute("SELECT valor FROM app_settings WHERE chave=%s", (PRINT_LOG_SETTING,)).fetchone()
+    if not row:
+        return PrintLogSettings()
+    raw = row["valor"] if isinstance(row, dict) else row[0]
+    try:
+        data = json.loads(raw) if isinstance(raw, str) else raw
+    except (TypeError, ValueError):
+        return PrintLogSettings()
+    if not isinstance(data, dict) or "retention_days" not in data:
+        return PrintLogSettings()
+    retention = data.get("retention_days")
+    if retention is not None and retention not in PRINT_LOG_RETENTION_OPTIONS:
+        retention = 90
+    return PrintLogSettings(retention_days=retention)
+
+
+def _cleanup_print_logs(cur, retention_days):
+    if retention_days is None:
+        return 0
+    schema = cur.execute("SELECT to_regclass('print_agent_print_logs') AS table_name").fetchone()
+    table = schema["table_name"] if isinstance(schema, dict) else schema[0]
+    if not table:
+        return 0
+    result = cur.execute(
+        "DELETE FROM print_agent_print_logs WHERE created_at < now() - (%s * interval '1 day')",
+        (int(retention_days),))
+    return max(0, result.rowcount or 0)
 
 
 def collection_assistant_enabled(cur):
@@ -387,13 +430,220 @@ def _token_hash(token):
     return hashlib.sha256(str(token or "").encode("utf-8")).hexdigest()
 
 
+PRINT_LOG_EVENTS = {
+    "coupon_prepared": ("Cupom preparado", "preparado"),
+    "order_linked": ("Cliente/pedido vinculado", "vinculado"),
+    "coupon_print_authorized": ("Impressão autorizada", "autorizado"),
+    "coupon_reprinted": ("Reimpressão solicitada", "reimpressao"),
+    "print_dialog_closed": ("Janela de impressão fechada (painel)", "dialogo_fechado"),
+    "native_print_spooled": ("Impressão concluída", "concluida"),
+    "native_print_needs_review": ("Falha na impressão", "falha"),
+    "customer_updated": ("Cliente atualizado pelo operador", "cliente_atualizado"),
+    "printer_designated": ("Impressora designada", "configuracao"),
+    "printer_reassigned": ("Impressora reatribuída", "configuracao"),
+    "printer_claimed": ("Coletor assumiu a impressora", "conexao"),
+    "printer_released": ("Coletor liberou a impressora", "conexao"),
+    "wa4_review": ("Mensagem WA4 em conferência", "revisao"),
+    "teste_impressao_solicitado": ("Teste de impressão solicitado", "teste_pendente"),
+    "teste_impressao_resultado": ("Resultado do teste de impressão", "teste"),
+}
+AUTOMATION_ACTORS = {"", "agente whatsapp 4", "wa4", "coletor térmico", "coletor termico", "sistema"}
+
+
+def _print_log_context(cur, queue_id=None, order_id=None):
+    queue = None
+    snapshot = None
+    if queue_id is not None:
+        queue = cur.execute("""SELECT id,message_id,sender,suggested_order_number,order_id,sale_origin,
+            linked_by,issued_by,issued_at,payload_snapshot,copies,created_at,message_occurred_at,
+            wa4_intake,wa4_review FROM print_agent_queue WHERE id=%s""", (queue_id,)).fetchone()
+        if queue and order_id is None:
+            order_id = queue.get("order_id")
+    if queue is None and order_id is not None:
+        queue = cur.execute("""SELECT id,message_id,sender,suggested_order_number,order_id,sale_origin,
+            linked_by,issued_by,issued_at,payload_snapshot,copies,created_at,message_occurred_at,
+            wa4_intake,wa4_review FROM print_agent_queue WHERE order_id=%s ORDER BY id DESC LIMIT 1""",
+            (order_id,)).fetchone()
+    if queue and order_id is None:
+        order_id = queue.get("order_id")
+    order = None
+    if order_id is not None:
+        order = cur.execute("""SELECT o.id,o.order_number,o.status,o.source,o.sale_origin,o.requested_at,
+            o.customer_id,o.customer_name_snapshot,o.customer_phone_snapshot,
+            o.customer_commercial_name_snapshot,c.name AS contact_name,c.phone AS contact_phone
+            FROM customer_orders o LEFT JOIN contacts c ON c.id=o.customer_id WHERE o.id=%s""",
+            (order_id,)).fetchone()
+    if queue and isinstance(queue.get("payload_snapshot"), dict):
+        snapshot = queue["payload_snapshot"]
+    order_snapshot = snapshot.get("order") if isinstance(snapshot, dict) and isinstance(snapshot.get("order"), dict) else {}
+    items = None
+    if isinstance(snapshot, dict) and isinstance(snapshot.get("items"), list):
+        items = snapshot["items"]
+    elif order_id is not None:
+        rows = cur.execute("""SELECT product_name_snapshot AS name,quantity,unit_snapshot AS unit,
+            coalesce(unit_price_paid_snapshot,unit_price_snapshot) AS price
+            FROM customer_order_items WHERE order_id=%s AND status NOT IN ('cancelado','indisponivel')
+            ORDER BY id""", (order_id,)).fetchall()
+        items = [dict(r) if isinstance(r, dict) else {"name": r[0], "quantity": r[1], "unit": r[2], "price": r[3]} for r in rows]
+    total_items = None
+    total_amount = None
+    if items:
+        try:
+            total_items = sum(int(item.get("quantity") or 0) for item in items if isinstance(item, dict))
+            total_amount = sum((Decimal(str(item.get("quantity") or 0)) * Decimal(str(item.get("price") or 0))
+                                for item in items if isinstance(item, dict)), Decimal("0"))
+        except (TypeError, ValueError):
+            pass
+    customer_name = None
+    customer_phone = None
+    if order:
+        customer_name = order.get("customer_name_snapshot") or order.get("contact_name")
+        customer_phone = order.get("customer_phone_snapshot") or order.get("contact_phone")
+    if not customer_name:
+        customer_name = order_snapshot.get("customer_name")
+    selection = win.read(cur, win.SELECTION) or {}
+    selection = selection if isinstance(selection, dict) else {}
+    station_id = str(selection.get("station") or "")
+    report = win.report_for(win.collectors(cur), station_id) if station_id else None
+    printer = {}
+    if selection.get("mode") != "paused" and selection.get("name"):
+        printer = {
+            "name": str(selection.get("name") or ""),
+            "port": str(selection.get("port") or ""),
+            "kind": str(selection.get("kind") or ""),
+            "host": str(selection.get("host") or ""),
+            "hardware_id": "",
+        }
+        if report:
+            for candidate in report.get("printers", []) or []:
+                if (candidate.get("name"), candidate.get("port")) == (selection.get("name"), selection.get("port")):
+                    printer["hardware_id"] = str(candidate.get("hardware_id") or "")
+                    break
+    return {
+        "queue": queue, "order": order, "snapshot": snapshot, "items": items,
+        "order_id": order_id, "queue_id": queue.get("id") if queue else queue_id,
+        "customer_id": order.get("customer_id") if order else None,
+        "customer_name": customer_name, "customer_phone": customer_phone,
+        "customer_found": bool(order and (order.get("customer_id") or customer_name)),
+        "total_items": total_items, "total_amount": total_amount,
+        "order_snapshot": order_snapshot, "selection": selection, "report": report,
+        "station_id": station_id,
+        "station_label": str((report or {}).get("label") or ""),
+        "agent_version": str((report or {}).get("agent_version") or ""),
+        "printer": printer,
+    }
+
+
+def _record_print_log(cur, event_type, *, queue_id=None, order_id=None, actor="Sistema",
+                      device_id=None, copies=None, job_id=None, status=None, printed=None,
+                      operator_updated=None, operator_acted=None, printer=None, details=None,
+                      created_at=None, source_key=None, duration_ms=None):
+    label, default_status = PRINT_LOG_EVENTS.get(event_type, (event_type, "info"))
+    ctx = _print_log_context(cur, queue_id=queue_id, order_id=order_id)
+    queue = ctx["queue"]
+    order = ctx["order"]
+    printer_data = dict(ctx["printer"] or {})
+    if isinstance(printer, dict):
+        for key, value in printer.items():
+            if value not in (None, ""):
+                printer_data[key] = value
+    actor_text = str(actor or "Sistema")[:180]
+    if operator_acted is None:
+        operator_acted = actor_text.strip().lower() not in AUTOMATION_ACTORS
+    if operator_updated is None:
+        operator_updated = event_type == "customer_updated"
+    if printed is None:
+        printed = event_type == "native_print_spooled"
+    if status is None:
+        status = default_status
+    copy_count = copies
+    if copy_count is None and queue:
+        copy_count = queue.get("copies")
+    if copy_count is None and ctx["snapshot"]:
+        try:
+            copy_count = int(ctx["snapshot"].get("copies") or 0) or None
+        except (TypeError, ValueError):
+            copy_count = None
+    if copy_count is None and ctx["order_id"]:
+        copy_count = 2
+    channel = (details or {}).get("channel") if isinstance(details, dict) else None
+    if not channel:
+        channel = "whatsapp_04" if queue and queue.get("message_id") else ("painel" if ctx["order_id"] else None)
+    sale_origin = None
+    if isinstance(details, dict):
+        sale_origin = details.get("sale_origin")
+    if sale_origin is None and queue:
+        sale_origin = queue.get("sale_origin")
+    if sale_origin is None and order:
+        sale_origin = order.get("sale_origin")
+    log_details = dict(details or {}) if isinstance(details, dict) else {}
+    log_details.setdefault("evento", label)
+    if queue:
+        log_details.setdefault("fila", {
+            "id": queue.get("id"), "message_id": queue.get("message_id"),
+            "remetente": queue.get("sender"), "sugestao_pedido": queue.get("suggested_order_number"),
+            "origem": queue.get("sale_origin"), "vinculado_por": queue.get("linked_by"),
+            "emitido_por": queue.get("issued_by"), "emitido_em": queue.get("issued_at"),
+            "criado_em": queue.get("created_at"), "mensagem_em": queue.get("message_occurred_at"),
+            "wa4_intake": queue.get("wa4_intake"), "wa4_review": queue.get("wa4_review"),
+        })
+    if order:
+        log_details.setdefault("pedido", {
+            "id": str(order.get("id")), "numero": order.get("order_number"),
+            "status": order.get("status"), "origem": order.get("source"),
+            "origem_venda": order.get("sale_origin"), "solicitado_em": order.get("requested_at"),
+            "cliente_id": str(order.get("customer_id")) if order.get("customer_id") else None,
+            "cliente": ctx["customer_name"], "telefone": ctx["customer_phone"],
+            "comercial": order.get("customer_commercial_name_snapshot"),
+        })
+    if ctx["items"]:
+        log_details.setdefault("itens", ctx["items"])
+    if printer_data:
+        log_details.setdefault("impressora", printer_data)
+    log_details.setdefault("coletor", {
+        "station": ctx["station_id"] or None, "label": ctx["station_label"] or None,
+        "agent_version": ctx["agent_version"] or None,
+        "selecao_modo": ctx["selection"].get("mode") if ctx["selection"] else None,
+        "selecao_impressora": ctx["selection"].get("name") if ctx["selection"] else None,
+        "selecao_porta": ctx["selection"].get("port") if ctx["selection"] else None,
+    })
+    message_id = queue.get("message_id") if queue else None
+    sender = queue.get("sender") if queue else None
+    cur.execute("""INSERT INTO print_agent_print_logs
+        (created_at,source_key,event_type,event_label,status,queue_id,order_id,order_number,order_status,
+         customer_id,customer_name,customer_phone,customer_found,operator_acted,operator_updated,printed,
+         actor,device_id,station_label,printer_name,printer_port,printer_kind,printer_host,print_mode,
+         printer_hardware_id,agent_version,copies,job_id,channel,sale_origin,message_id,sender,
+         total_items,total_amount,duration_ms,details)
+        VALUES (COALESCE(%s, now()), %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb)
+        ON CONFLICT (source_key) DO NOTHING""",
+        (created_at, source_key, event_type, label, status,
+         ctx["queue_id"] if queue else queue_id,
+         ctx["order_id"], order.get("order_number") if order else None, order.get("status") if order else None,
+         ctx["customer_id"], ctx["customer_name"], ctx["customer_phone"], bool(ctx["customer_found"]),
+         bool(operator_acted), bool(operator_updated), bool(printed), actor_text, device_id,
+         ctx["station_label"] or None,
+         printer_data.get("name") or None, printer_data.get("port") or None,
+         printer_data.get("kind") or None, printer_data.get("host") or None,
+         printer_data.get("mode") or printer_data.get("kind") or None,
+         printer_data.get("hardware_id") or None, ctx["agent_version"] or None,
+         copy_count, job_id, channel, sale_origin, message_id, sender,
+         ctx["total_items"], ctx["total_amount"], duration_ms,
+         json.dumps(log_details, ensure_ascii=False, default=str)))
+
+
 def _record_event(cur, event_type, *, queue_id=None, order_id=None, operator="Operador",
                   device_id=None, copies=None, details=None):
-    cur.execute("""INSERT INTO print_agent_queue_events
+    inserted = cur.execute("""INSERT INTO print_agent_queue_events
         (queue_id,order_id,event_type,actor,device_id,copies,details)
-        VALUES (%s,%s,%s,%s,%s,%s,%s::jsonb)""",
+        VALUES (%s,%s,%s,%s,%s,%s,%s::jsonb) RETURNING id""",
         (queue_id, order_id, event_type, operator, device_id, copies,
-         json.dumps(details or {}, ensure_ascii=False)))
+         json.dumps(details or {}, ensure_ascii=False))).fetchone()
+    event_id = inserted["id"] if isinstance(inserted, dict) else inserted[0]
+    _record_print_log(cur, event_type, queue_id=queue_id, order_id=order_id, actor=operator,
+                      device_id=device_id, copies=copies, details=details,
+                      source_key=f"event:{event_id}")
 
 
 def _require_printer_admin(request):
@@ -602,8 +852,11 @@ def maintenance_sweep():
             return {"ready": False, "redacted": 0}
         config = load_settings(cur)
         redacted = _cleanup_retained_message_bodies(cur, config.retention_days)
+        log_settings = load_print_log_settings(cur)
+        logs_deleted = _cleanup_print_logs(cur, log_settings.retention_days)
         sample = _record_storage_sample(cur)
-    return {"ready": True, "redacted": redacted, "database_bytes": sample["database_bytes"]}
+    return {"ready": True, "redacted": redacted, "print_logs_deleted": logs_deleted,
+            "database_bytes": sample["database_bytes"]}
 
 
 def receiver_only_enabled():
@@ -2353,6 +2606,11 @@ def change_queue_customer(queue_id: int, payload: OrderCustomerChange, request: 
             (order["id"], json.dumps({"queue_id": queue_id, "actor": actor(request),
                                       "previous_customer_id": str(order["customer_id"]),
                                       "customer_id": str(customer["id"])})))
+        _record_event(cur, "customer_updated", queue_id=queue_id, order_id=order["id"],
+                      operator=actor(request),
+                      details={"customer_id": str(customer["id"]), "customer_name": customer["name"],
+                               "customer_phone": customer["phone"],
+                               "previous_customer_id": str(order["customer_id"])})
         return {"updated": True}
 
 
@@ -2452,6 +2710,16 @@ NATIVE_TOKEN_PATH = "/run/secrets/native-printer-token"
 class NativePrintResult(BaseModel):
     job_id: int = Field(gt=0)
     accepted: bool
+    station: str = Field(default="", max_length=80)
+    agent_version: str = Field(default="", max_length=40)
+    printer_name: str = Field(default="", max_length=240)
+    printer_port: str = Field(default="", max_length=240)
+    printer_kind: str = Field(default="", max_length=40)
+    printer_host: str = Field(default="", max_length=240)
+    mode: str = Field(default="", max_length=40)
+    elapsed_ms: int | None = Field(default=None, ge=0)
+    detail: str = Field(default="", max_length=1200)
+    order_number: str = Field(default="", max_length=40)
 
 
 def _native_printer_token():
@@ -2769,6 +3037,17 @@ def windows_inventory(payload: win.Inventory, request: Request):
                 tp["result"] = detail or ("Impressão concluída" if report_tp.ok else "Falha na impressão")
                 tp["completed_at"] = stamp
                 win.save(cur, TEST_PRINT_SETTING, tp)
+                _record_print_log(cur, "teste_impressao_resultado",
+                                  actor=tp.get("requested_by") or "Coletor térmico",
+                                  device_id=str(payload.station), copies=2,
+                                  status="concluida" if report_tp.ok else "falha",
+                                  printed=bool(report_tp.ok),
+                                  printer={"name": tp.get("name"), "port": tp.get("port"),
+                                           "kind": tp.get("kind"), "mode": tp.get("kind")},
+                                  details={"test_id": tp.get("id"), "detail": detail or tp.get("result"),
+                                           "station": str(payload.station),
+                                           "agent_version": payload.agent_version,
+                                           "ok": bool(report_tp.ok), "teste": True})
         scan = cur.execute("SELECT valor FROM app_settings WHERE chave=%s", (NETWORK_SCAN_SETTING,)).fetchone()
         try:
             scan_data = json.loads(scan["valor"]) if scan else {}
@@ -2902,6 +3181,14 @@ def request_test_print(payload: TestPrintIn, request: Request):
             "requested_by": operator, "requested_at": stamp, "payload": test_payload,
         }
         win.save(cur, TEST_PRINT_SETTING, record)
+        _record_print_log(cur, "teste_impressao_solicitado", actor=operator,
+                          device_id=str(payload.station), copies=2, status="pendente",
+                          printer={"name": payload.name, "port": payload.port,
+                                   "kind": payload.kind, "mode": payload.kind},
+                          details={"test_id": request_id, "station": str(payload.station),
+                                   "station_label": report.get("label"),
+                                   "agent_version": report.get("agent_version"),
+                                   "teste": True})
     return {"ok": True, "test_print": _test_print_public(record, now_ts)}
 
 
@@ -3024,6 +3311,13 @@ def claim_native_receipt(request: Request):
 def record_native_print_result(payload: NativePrintResult, request: Request):
     _authorize_native_printer(request)
     state = "spooled" if payload.accepted else "needs_review"
+    event_type = "native_print_spooled" if payload.accepted else "native_print_needs_review"
+    printer = {
+        "name": payload.printer_name or None, "port": payload.printer_port or None,
+        "kind": payload.printer_kind or None, "host": payload.printer_host or None,
+        "mode": payload.mode or payload.printer_kind or None,
+    }
+    log_details = payload.model_dump(exclude_none=True)
     with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
         row = cur.execute("""UPDATE print_agent_queue SET payload_snapshot=payload_snapshot ||
             jsonb_build_object('native_state',%s::text)
@@ -3033,11 +3327,25 @@ def record_native_print_result(payload: NativePrintResult, request: Request):
             cur.execute("""INSERT INTO audit_events(event_type,entity_type,entity_id,payload)
                 VALUES (%s,'customer_order',%s,%s::jsonb)""",
                 ("native_print_" + state, row["order_id"], json.dumps({"job_id": payload.job_id, "copies": 2})))
+            _record_print_log(cur, event_type, queue_id=payload.job_id, order_id=row["order_id"],
+                              actor="Coletor térmico", device_id=payload.station or None,
+                              copies=2, job_id=payload.job_id,
+                              status="concluida" if payload.accepted else "falha",
+                              printed=bool(payload.accepted), printer=printer,
+                              details=log_details, duration_ms=payload.elapsed_ms)
         else:
             row = cur.execute("""UPDATE print_agent_queue SET payload_snapshot=payload_snapshot ||
                 jsonb_build_object('training_state',%s::text)
                 WHERE id=%s AND order_id IS NULL AND wa4_review=%s AND payload_snapshot->>'training_state'='claimed'
                 RETURNING id""",(state,payload.job_id,_TEST_REVIEW)).fetchone()
+            if row:
+                log_details["treinamento"] = True
+                _record_print_log(cur, event_type, queue_id=payload.job_id, order_id=None,
+                                  actor="Coletor térmico", device_id=payload.station or None,
+                                  copies=2, job_id=payload.job_id,
+                                  status="concluida" if payload.accepted else "falha",
+                                  printed=bool(payload.accepted), printer=printer,
+                                  details=log_details, duration_ms=payload.elapsed_ms)
     return {"recorded": bool(row)}
 
 
@@ -3134,6 +3442,246 @@ def print_dialog_closed(queue_id: int, request: Request):
                       operator=actor(request), device_id=device_id, copies=entry["copies"],
                       details={"sale_origin": entry["sale_origin"], "meaning": "print_dialog_closed_not_hardware_confirmation"})
     return {"recorded": True, "physical_output_confirmed": False}
+
+
+def _print_log_entry(row):
+    local = row["created_at"].astimezone(ZoneInfo("America/Sao_Paulo")) if row.get("created_at") else None
+    details = row.get("details")
+    if isinstance(details, str):
+        try:
+            details = json.loads(details)
+        except (TypeError, ValueError):
+            details = {"raw": details}
+    if not isinstance(details, dict):
+        details = {}
+    total_amount = row.get("total_amount")
+    if total_amount is not None:
+        try:
+            total_amount = float(total_amount)
+        except (TypeError, ValueError):
+            total_amount = None
+    def sn(value):
+        return "Sim" if value else "Não"
+    return {
+        "id": row["id"],
+        "created_at": row["created_at"].isoformat() if row.get("created_at") else None,
+        "data": local.strftime("%d/%m/%Y") if local else None,
+        "hora": local.strftime("%H:%M:%S") if local else None,
+        "data_hora": local.strftime("%d/%m/%Y %H:%M:%S") if local else None,
+        "event_type": row.get("event_type"),
+        "evento": row.get("event_label") or row.get("event_type"),
+        "status": row.get("status"),
+        "queue_id": row.get("queue_id"),
+        "order_id": str(row["order_id"]) if row.get("order_id") else None,
+        "pedido": row.get("order_number"),
+        "status_pedido": row.get("order_status"),
+        "cliente": row.get("customer_name"),
+        "cliente_telefone": row.get("customer_phone"),
+        "cliente_encontrado": bool(row.get("customer_found")),
+        "cliente_encontrado_sn": sn(row.get("customer_found")),
+        "operador": row.get("actor"),
+        "operador_atuou": bool(row.get("operator_acted")),
+        "operador_atuou_sn": sn(row.get("operator_acted")),
+        "operador_atualizou": bool(row.get("operator_updated")),
+        "operador_atualizou_sn": sn(row.get("operator_updated")),
+        "impressao_concluida": bool(row.get("printed")),
+        "impressao_concluida_sn": sn(row.get("printed")),
+        "vias": row.get("copies"),
+        "job_id": row.get("job_id"),
+        "impressora": row.get("printer_name"),
+        "porta": row.get("printer_port"),
+        "tipo_impressora": row.get("printer_kind"),
+        "host": row.get("printer_host"),
+        "modo": row.get("print_mode"),
+        "hardware_id": row.get("printer_hardware_id"),
+        "estacao": row.get("station_label"),
+        "device_id": row.get("device_id"),
+        "agent_version": row.get("agent_version"),
+        "canal": row.get("channel"),
+        "origem_venda": row.get("sale_origin"),
+        "message_id": row.get("message_id"),
+        "remetente": row.get("sender"),
+        "itens": row.get("total_items"),
+        "valor_total": total_amount,
+        "duracao_ms": row.get("duration_ms"),
+        "detalhes": details,
+    }
+
+
+def _print_log_csv(entries):
+    buffer = io.StringIO()
+    headers = ["ID", "Data", "Hora", "Evento", "Status", "Pedido", "Status do pedido", "Fila",
+               "Cliente", "Telefone", "Cliente encontrado (S/N)", "Operador",
+               "Operador atuou (S/N)", "Operador atualizou (S/N)", "Impressão concluída (S/N)",
+               "Vias", "Job ID", "Impressora", "Porta", "Tipo de impressora", "Host", "Modo",
+               "Hardware ID", "Estação", "Device ID", "Versão do agente", "Canal",
+               "Origem da venda", "Mensagem ID", "Remetente", "Itens", "Valor total (R$)",
+               "Duração (ms)", "Detalhes (JSON)"]
+    writer = csv.writer(buffer, delimiter=";", lineterminator="\r\n", quoting=csv.QUOTE_MINIMAL)
+    writer.writerow(headers)
+    for e in entries:
+        writer.writerow([
+            e.get("id"), e.get("data"), e.get("hora"), e.get("evento"), e.get("status"),
+            e.get("pedido"), e.get("status_pedido"), e.get("queue_id"), e.get("cliente"),
+            e.get("cliente_telefone"), e.get("cliente_encontrado_sn"), e.get("operador"),
+            e.get("operador_atuou_sn"), e.get("operador_atualizou_sn"), e.get("impressao_concluida_sn"),
+            e.get("vias"), e.get("job_id"), e.get("impressora"), e.get("porta"),
+            e.get("tipo_impressora"), e.get("host"), e.get("modo"), e.get("hardware_id"),
+            e.get("estacao"), e.get("device_id"), e.get("agent_version"), e.get("canal"),
+            e.get("origem_venda"), e.get("message_id"), e.get("remetente"), e.get("itens"),
+            (f"{e['valor_total']:.2f}" if e.get("valor_total") is not None else ""),
+            e.get("duracao_ms"), json.dumps(e.get("detalhes") or {}, ensure_ascii=False, default=str),
+        ])
+    return "\ufeff" + buffer.getvalue()
+
+
+def _print_log_txt(entries, generated_at):
+    lines = [f"Atual Peças — Logs de impressão — gerado em {generated_at}", ""]
+    for e in entries:
+        lines.append(f"[{e.get('data_hora') or ''}] {e.get('evento') or e.get('event_type')} ({e.get('status') or '-'}) · Log #{e.get('id')}")
+        lines.append(f"  Data/Hora: {e.get('data') or '-'} {e.get('hora') or '-'}")
+        lines.append(f"  Pedido: {e.get('pedido') or '-'} · Status do pedido: {e.get('status_pedido') or '-'} · Fila: {e.get('queue_id') or '-'}")
+        lines.append(f"  Cliente: {e.get('cliente') or '-'} · Telefone: {e.get('cliente_telefone') or '-'} · Cliente encontrado (S/N): {e.get('cliente_encontrado_sn')}")
+        lines.append(f"  Operador: {e.get('operador') or '-'} · Operador atuou (S/N): {e.get('operador_atuou_sn')} · Operador atualizou (S/N): {e.get('operador_atualizou_sn')}")
+        lines.append(f"  Impressão concluída (S/N): {e.get('impressao_concluida_sn')} · Vias: {e.get('vias') if e.get('vias') is not None else '-'} · Job ID: {e.get('job_id') or '-'}")
+        lines.append(f"  Impressora: {e.get('impressora') or '-'} · Porta: {e.get('porta') or '-'} · Tipo: {e.get('tipo_impressora') or '-'} · Modo: {e.get('modo') or '-'} · Host: {e.get('host') or '-'} · Hardware: {e.get('hardware_id') or '-'}")
+        lines.append(f"  Estação: {e.get('estacao') or '-'} · Device: {e.get('device_id') or '-'} · Agente: {e.get('agent_version') or '-'}")
+        lines.append(f"  Canal: {e.get('canal') or '-'} · Origem da venda: {e.get('origem_venda') or '-'} · Mensagem: {e.get('message_id') or '-'} · Remetente: {e.get('remetente') or '-'}")
+        lines.append(f"  Itens: {e.get('itens') if e.get('itens') is not None else '-'} · Valor total: {e.get('valor_total') if e.get('valor_total') is not None else '-'} · Duração: {e.get('duracao_ms') if e.get('duracao_ms') is not None else '-'} ms")
+        lines.append("  Detalhes: " + json.dumps(e.get("detalhes") or {}, ensure_ascii=False, default=str))
+        lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/print-logs")
+def list_print_logs(
+    days: int | None = Query(default=None, ge=1, le=3650),
+    status: str | None = Query(default=None, max_length=80),
+    event_type: str | None = Query(default=None, max_length=80),
+    order_number: int | None = Query(default=None, ge=1),
+    limit: int = Query(default=500, ge=1, le=5000),
+    format: str = Query(default="json", pattern="^(json|csv|txt)$"),
+):
+    where = ["1=1"]
+    params = []
+    if days is not None:
+        where.append("created_at >= now() - (%s * interval '1 day')")
+        params.append(days)
+    if status:
+        where.append("status=%s")
+        params.append(status)
+    if event_type:
+        where.append("event_type=%s")
+        params.append(event_type)
+    if order_number is not None:
+        where.append("order_number=%s")
+        params.append(order_number)
+    where_sql = " AND ".join(where)
+    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+        summary = cur.execute(f"""SELECT count(*)::int AS total,
+            count(*) FILTER (WHERE printed)::int AS impressoes_concluidas,
+            count(*) FILTER (WHERE status='falha')::int AS falhas,
+            count(*) FILTER (WHERE event_type='coupon_reprinted')::int AS reimpressoes,
+            count(*) FILTER (WHERE customer_found)::int AS clientes_encontrados,
+            count(*) FILTER (WHERE operator_acted)::int AS operadores_atuaram,
+            count(*) FILTER (WHERE operator_updated)::int AS operadores_atualizaram,
+            coalesce(sum(copies),0)::int AS total_vias
+            FROM print_agent_print_logs WHERE {where_sql}""", params).fetchone()
+        rows = cur.execute(f"""SELECT * FROM print_agent_print_logs
+            WHERE {where_sql} ORDER BY created_at DESC, id DESC LIMIT %s""", params + [limit]).fetchall()
+    entries = [_print_log_entry(row) for row in rows]
+    generated = datetime.now(ZoneInfo("America/Sao_Paulo")).strftime("%d/%m/%Y %H:%M:%S")
+    if format == "csv":
+        stamp = datetime.now(ZoneInfo("America/Sao_Paulo")).strftime("%Y%m%d_%H%M%S")
+        return Response(content=_print_log_csv(entries), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="logs_impressao_{stamp}.csv"',
+                                 "Cache-Control": "no-store"})
+    if format == "txt":
+        stamp = datetime.now(ZoneInfo("America/Sao_Paulo")).strftime("%Y%m%d_%H%M%S")
+        return Response(content=_print_log_txt(entries, generated), media_type="text/plain; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="logs_impressao_{stamp}.txt"',
+                                 "Cache-Control": "no-store"})
+    return {"generated_at": generated, "filters": {"days": days, "status": status,
+            "event_type": event_type, "order_number": order_number, "limit": limit},
+            "summary": summary, "count": len(entries), "entries": entries}
+
+
+@router.get("/print-logs/settings")
+def get_print_log_settings():
+    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+        model = load_print_log_settings(cur)
+    return {"retention_days": model.retention_days, "options": list(PRINT_LOG_RETENTION_OPTIONS)}
+
+
+@router.put("/print-logs/settings")
+def save_print_log_settings(payload: PrintLogSettings, request: Request):
+    _require_printer_admin(request)
+    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+        cur.execute("""INSERT INTO app_settings(chave,valor,descricao) VALUES (%s,%s,%s)
+            ON CONFLICT (chave) DO UPDATE SET valor=EXCLUDED.valor""",
+            (PRINT_LOG_SETTING, payload.model_dump_json(),
+             "Retenção automática dos logs de impressão"))
+    return payload.model_dump()
+
+
+@router.post("/print-logs/clear")
+def clear_print_logs(payload: PrintLogClearIn, request: Request):
+    _require_printer_admin(request)
+    if not payload.clear_all and payload.older_than_days is None:
+        raise HTTPException(422, "Informe clear_all ou older_than_days")
+    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+        if payload.older_than_days is not None:
+            result = cur.execute(
+                "DELETE FROM print_agent_print_logs WHERE created_at < now() - (%s * interval '1 day')",
+                (int(payload.older_than_days),))
+        else:
+            result = cur.execute("DELETE FROM print_agent_print_logs")
+        deleted = max(0, result.rowcount or 0)
+        cur.execute("""INSERT INTO audit_events(event_type,entity_type,payload)
+            VALUES ('print_logs_cleared','print_agent',%s::jsonb)""",
+            (json.dumps({"actor": actor(request), "deleted": deleted,
+                         "clear_all": bool(payload.clear_all),
+                         "older_than_days": payload.older_than_days}, ensure_ascii=False),))
+    return {"ok": True, "deleted": deleted}
+
+
+def backfill_print_logs():
+    """Popula logs históricos a partir de eventos/auditoria (idempotente por source_key)."""
+    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+        schema = cur.execute("SELECT to_regclass('print_agent_print_logs') AS table_name").fetchone()
+        table = schema["table_name"] if isinstance(schema, dict) else schema[0]
+        if not table:
+            return {"ready": False, "processed": 0}
+        processed = 0
+        events = cur.execute("""SELECT id,queue_id,order_id,event_type,actor,device_id,copies,
+            details,created_at FROM print_agent_queue_events ORDER BY id""").fetchall()
+        for ev in events:
+            _record_print_log(cur, ev["event_type"], queue_id=ev["queue_id"], order_id=ev["order_id"],
+                              actor=ev["actor"], device_id=ev["device_id"], copies=ev["copies"],
+                              details=ev["details"] if isinstance(ev["details"], dict) else {},
+                              created_at=ev["created_at"], source_key=f"event:{ev['id']}")
+            processed += 1
+        audits = cur.execute("""SELECT id,event_type,entity_id,payload,created_at FROM audit_events
+            WHERE event_type IN ('native_print_spooled','native_print_needs_review','print_order_customer_reassigned')
+            ORDER BY id""").fetchall()
+        for audit in audits:
+            payload = audit["payload"] if isinstance(audit["payload"], dict) else {}
+            if audit["event_type"] == "print_order_customer_reassigned":
+                _record_print_log(cur, "customer_updated", queue_id=payload.get("queue_id"),
+                                  order_id=audit["entity_id"], actor=payload.get("actor") or "Operador",
+                                  details=payload, created_at=audit["created_at"],
+                                  source_key=f"audit:{audit['id']}")
+            else:
+                accepted = audit["event_type"] == "native_print_spooled"
+                _record_print_log(cur, "native_print_spooled" if accepted else "native_print_needs_review",
+                                  queue_id=payload.get("job_id"), order_id=audit["entity_id"],
+                                  actor="Coletor térmico", copies=payload.get("copies") or 2,
+                                  job_id=payload.get("job_id"),
+                                  status="concluida" if accepted else "falha",
+                                  printed=accepted, details=payload,
+                                  created_at=audit["created_at"], source_key=f"audit:{audit['id']}")
+            processed += 1
+        return {"ready": True, "processed": processed}
 
 
 @router.get("/storage")

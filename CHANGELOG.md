@@ -3,6 +3,18 @@
 Formato inspirado em Keep a Changelog e Versionamento Semântico (SemVer).
 Escopo deste changelog: painel operacional (`atual-pecas-basic`), atendimento automático (Canais WhatsApp/WA4) e coletor de impressão.
 
+## [1.2.0] - 2027-01-01
+
+### Added
+- **Gerador de logs de impressão** na aba **Logs de impressão** do agente de impressão, com filtros por período (7/30/90/180/365 dias ou tudo), situação, tipo de evento e número do pedido; resumo em cartões e tabela detalhada com Data, Hora, Evento, Situação, Pedido, Cliente, **Cliente encontrado (S/N)**, Operador, **Operador atualizou (S/N)**, **Impressão concluída (S/N)**, vias, impressora, porta, tipo, estação, job e detalhes.
+- Exportação dos logs em **CSV** (separador `;`, BOM UTF-8), **TXT** e **JSON**.
+- Tabela `public.print_agent_print_logs` (+ 7 índices) e migração aditiva `impressao_logs_20270101.sql`; backfill idempotente de 125 registros históricos.
+- Endpoints `/api/print-agent/print-logs` (JSON/CSV/TXT), `/print-logs/settings` (GET/PUT) e `/print-logs/clear` (POST).
+- **Configuração de limpeza dentro do agente de impressão:** limpeza manual (todos os logs ou com mais de 7/30/90/180/365 dias) e limpeza automática configurável (7/15/30/60/90/180/365 dias ou desativada), executada pelo `maintenance_sweep()`.
+- Agente Windows `20270101.1`: resultado da impressão agora informa impressora/porta/tipo/modo realmente usados, estação, versão, duração e diagnóstico de sucesso/falha; logs registram também testes de impressão e alterações de cliente pelo operador.
+- Evento `customer_updated` (cliente atualizado pelo operador) registrado na fila e nos logs, com **Operador atualizou (S/N) = Sim**.
+- Documentação `LOGS_IMPRESSAO_20270101.md`, patch `logs_impressao_20270101.patch` e backup `/home/backups/atualpecas/logs-impressao-20270101/`.
+
 ## [1.1.0] - 2027-01-01
 
 ### Added

@@ -261,7 +261,7 @@ async function openPrintAgent({queueOnly = false, pending = false, initialPane =
     dialog.print-agent [hidden]{display:none!important}
     dialog.print-agent .pa-header{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 8px;padding:9px 12px;background:#222426;color:#fff;border-radius:4px}
     dialog.print-agent .pa-header h2{margin:0;font-size:18px}
-    dialog.print-agent .pa-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-bottom:8px;padding:4px;border:1px solid #9ca5aa;border-radius:5px;background:linear-gradient(#f8f9f9,#d0d3d4);box-shadow:inset 0 1px 2px #fff,0 2px 3px #0002}
+    dialog.print-agent .pa-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin-bottom:8px;padding:4px;border:1px solid #9ca5aa;border-radius:5px;background:linear-gradient(#f8f9f9,#d0d3d4);box-shadow:inset 0 1px 2px #fff,0 2px 3px #0002}
     dialog.print-agent .pa-tabs button,dialog.print-agent button{min-height:36px;padding:6px 10px;border:1px solid #9ba4a9;border-radius:4px;background:linear-gradient(#fff,#d6d9da);color:#202326;font-weight:650;box-shadow:inset 0 1px 0 #fff,0 2px 3px #0003;cursor:pointer}
     dialog.print-agent .pa-tabs button[aria-selected="true"]{background:linear-gradient(#47728c,#31556c);border-color:#28495c;color:#fff;box-shadow:inset 0 1px 0 #ffffff80,inset 0 -2px 0 #172d3a45,0 2px 3px #0004}
     dialog.print-agent :is(button,input,select,textarea):focus-visible{outline:2px solid #31556c;outline-offset:2px}
@@ -284,6 +284,17 @@ async function openPrintAgent({queueOnly = false, pending = false, initialPane =
     dialog.print-agent .collector-card.active{border-color:#31556c;box-shadow:0 0 0 2px #31556c22}
     dialog.print-agent .collector-printer.active{background:#eef6ee;border-color:#6aa57a}
     dialog.print-agent .collector-pill.active{background:#31556c;color:#fff}
+    dialog.print-agent .log-table-wrap{max-height:340px;overflow:auto;border:1px solid #b7bfc3;border-radius:4px;background:#fff}
+    dialog.print-agent table.log-table{width:100%;border-collapse:collapse;font-size:11px}
+    dialog.print-agent table.log-table th,dialog.print-agent table.log-table td{padding:4px 6px;border-bottom:1px solid #dfe4e7;text-align:left;vertical-align:top;white-space:nowrap}
+    dialog.print-agent table.log-table th{position:sticky;top:0;background:#31556c;color:#fff;z-index:1}
+    dialog.print-agent table.log-table td.wrap{white-space:normal;min-width:180px;max-width:340px;overflow-wrap:anywhere}
+    dialog.print-agent .log-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:6px;margin:8px 0}
+    dialog.print-agent .log-card{padding:7px 9px;border:1px solid #b7c4cf;border-radius:5px;background:#fff}
+    dialog.print-agent .log-card small{display:block;font-size:10px;color:#46545b;text-transform:uppercase;letter-spacing:.03em}
+    dialog.print-agent .log-card strong{display:block;font-size:17px;color:#213c50}
+    dialog.print-agent .log-ok{color:#1d5f31;font-weight:700}
+    dialog.print-agent .log-fail{color:#8a1f1f;font-weight:700}
     @media(max-width:650px){dialog.print-agent{width:calc(100vw - 10px);max-height:calc(100dvh - 10px);padding:7px}dialog.print-agent .pa-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}dialog.print-agent .pa-pane{padding:8px}}
   </style>
   <header class="pa-header"><h2>${queueOnly?'Fila de pedidos · WhatsApp 4':'Agente de impressão'}</h2><button type="button" aria-label="Fechar" data-close>×</button></header>
@@ -291,6 +302,7 @@ async function openPrintAgent({queueOnly = false, pending = false, initialPane =
     <button type="button" role="tab" data-pane-target="printer" aria-selected="true">Computador coletor</button>
     <button type="button" role="tab" data-pane-target="queue" aria-selected="false">Fila e cupons</button>
     <button type="button" role="tab" data-pane-target="storage" aria-selected="false">Armazenamento</button>
+    <button type="button" role="tab" data-pane-target="logs" aria-selected="false">Logs de impressão</button>
   </nav>
   <div class="pa-content">
     <section class="pa-pane" role="tabpanel" data-pane="printer"><section data-win-config hidden>
@@ -380,6 +392,32 @@ async function openPrintAgent({queueOnly = false, pending = false, initialPane =
       <div data-matches></div><div data-queue></div>
       <div class="pa-actions" data-pages hidden><button type="button" data-first>Mais recentes</button><button type="button" data-older>Mais antigas</button></div>
     </section>
+    <section class="pa-pane" role="tabpanel" data-pane="logs" hidden><h3>Logs de impressão</h3>
+      <p class="pa-note">Gere, visualize e baixe os registros de impressão com pedido, cliente encontrado (S/N), operador e se atualizou (S/N), data/hora, impressão concluída (S/N), vias, impressora, porta, tipo, estação, agente, job e diagnóstico.</p>
+      <form data-log-filters>
+        <div class="pa-grid">
+          <label>Período<select name="days"><option value="7">7 dias</option><option value="30" selected>30 dias</option><option value="90">90 dias</option><option value="180">180 dias</option><option value="365">365 dias</option><option value="">Tudo</option></select></label>
+          <label>Situação<select name="status"><option value="">Todas</option><option value="concluida">Concluída</option><option value="falha">Falha</option><option value="autorizado">Autorizada</option><option value="preparado">Preparado</option><option value="vinculado">Vinculado</option><option value="reimpressao">Reimpressão</option><option value="dialogo_fechado">Diálogo fechado</option><option value="cliente_atualizado">Cliente atualizado</option><option value="teste">Teste</option><option value="teste_pendente">Teste pendente</option><option value="configuracao">Configuração</option><option value="conexao">Conexão</option><option value="revisao">Revisão</option></select></label>
+          <label>Tipo de evento<select name="event_type"><option value="">Todos</option><option value="native_print_spooled">Impressão concluída</option><option value="native_print_needs_review">Falha na impressão</option><option value="coupon_prepared">Cupom preparado</option><option value="order_linked">Pedido/cliente vinculado</option><option value="coupon_print_authorized">Impressão autorizada</option><option value="coupon_reprinted">Reimpressão</option><option value="print_dialog_closed">Janela de impressão fechada</option><option value="customer_updated">Cliente atualizado</option><option value="teste_impressao_solicitado">Teste solicitado</option><option value="teste_impressao_resultado">Resultado de teste</option><option value="printer_designated">Impressora designada</option><option value="printer_reassigned">Impressora reatribuída</option><option value="printer_claimed">Coletor assumiu</option><option value="printer_released">Coletor liberou</option></select></label>
+          <label>Pedido<input name="order_number" inputmode="numeric" placeholder="Ex.: 89965" maxlength="20"></label>
+        </div>
+      </form>
+      <div class="pa-actions"><button type="button" data-log-generate>Gerar logs</button><button type="button" data-log-download="csv">Baixar CSV</button><button type="button" data-log-download="txt">Baixar TXT</button><button type="button" data-log-download="json">Baixar JSON</button></div>
+      <p class="pa-status" data-log-summary role="status">Clique em “Gerar logs” para consultar.</p>
+      <div class="log-cards" data-log-cards></div>
+      <div data-log-table></div>
+      <section class="collector-intake" data-log-config>
+        <h3>Limpeza dos logs de impressão</h3>
+        <p class="pa-note">A limpeza automática apaga logs com mais tempo que o prazo escolhido e é executada pelo serviço do painel. A limpeza manual é imediata e não pode ser desfeita.</p>
+        <form data-log-retention>
+          <div class="pa-grid"><label>Limpeza automática<select name="retention_days"><option value="7">Apagar após 7 dias</option><option value="15">Apagar após 15 dias</option><option value="30">Apagar após 30 dias</option><option value="60">Apagar após 60 dias</option><option value="90">Apagar após 90 dias</option><option value="180">Apagar após 180 dias</option><option value="365">Apagar após 365 dias</option><option value="">Não limpar automaticamente</option></select></label></div>
+          <div class="pa-actions"><button type="submit">Salvar limpeza automática</button></div>
+        </form>
+        <div class="pa-grid"><label>Limpar logs<select data-log-clear-scope><option value="all">Todos os logs de impressão</option><option value="7">Logs com mais de 7 dias</option><option value="30">Logs com mais de 30 dias</option><option value="90">Logs com mais de 90 dias</option><option value="180">Logs com mais de 180 dias</option><option value="365">Logs com mais de 365 dias</option></select></label></div>
+        <div class="pa-actions"><button type="button" data-log-clear>Limpar logs de impressão</button></div>
+        <p role="status" data-log-feedback></p>
+      </section>
+    </section>
     <section class="pa-pane" role="tabpanel" data-pane="storage" hidden><h3>Armazenamento e retenção automática</h3>
       <div class="pa-status" data-storage role="status">Carregando medidas do banco…</div>
       <form data-retention-settings><div class="pa-grid"><label>Apagar dados da fila após<select name="retention_days"><option value="30">30 dias</option><option value="90">90 dias</option><option value="180">180 dias</option><option value="365">365 dias</option><option value="">Manter sem limpeza automática</option></select></label></div>
@@ -415,7 +453,10 @@ async function openPrintAgent({queueOnly = false, pending = false, initialPane =
   if(!queueOnly)selectPane(initialPane==='whatsapp'?'printer':initialPane);
   dialog.querySelector('.pa-tabs').addEventListener('click',event=>{
     const tab=event.target.closest('[data-pane-target]');
-    if(tab)selectPane(tab.dataset.paneTarget);
+    if(tab){
+      selectPane(tab.dataset.paneTarget);
+      if(tab.dataset.paneTarget==='logs' && !queueOnly) loadPrintLogs().catch(error=>{ logSummary.textContent=error.message; });
+    }
   });
   const fmtBytes = value => { let n=Number(value||0),unit='B'; for(const next of ['KB','MB','GB','TB']){if(n<1024)break;n/=1024;unit=next;} return `${n.toLocaleString('pt-BR',{maximumFractionDigits:1})} ${unit}`; };
   async function canManagePrinter() {
@@ -430,6 +471,120 @@ async function openPrintAgent({queueOnly = false, pending = false, initialPane =
     } catch(error) { dialog.querySelector('[data-storage]').textContent=error.message; }
   }
   if(!queueOnly)loadStorage();
+
+  const logFiltersForm = dialog.querySelector('[data-log-filters]');
+  const logRetentionForm = dialog.querySelector('[data-log-retention]');
+  const logSummary = dialog.querySelector('[data-log-summary]');
+  const logCards = dialog.querySelector('[data-log-cards]');
+  const logTable = dialog.querySelector('[data-log-table]');
+  const logFeedback = dialog.querySelector('[data-log-feedback]');
+  function logSafe(value){
+    return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+  }
+  function logQueryParams(){
+    const params = new URLSearchParams();
+    const days = logFiltersForm.elements.days.value;
+    if (days) params.set('days', days);
+    if (logFiltersForm.elements.status.value) params.set('status', logFiltersForm.elements.status.value);
+    if (logFiltersForm.elements.event_type.value) params.set('event_type', logFiltersForm.elements.event_type.value);
+    const order = String(logFiltersForm.elements.order_number.value || '').trim().replace(/\D/g,'');
+    if (order) params.set('order_number', order);
+    return params;
+  }
+  function renderLogSummary(data){
+    const s = data.summary || {};
+    logSummary.textContent = `Gerado em ${data.generated_at} · ${s.total ?? 0} registro(s) · ${s.impressoes_concluidas ?? 0} impressão(ões) concluída(s) · ${s.falhas ?? 0} falha(s) · ${s.reimpressoes ?? 0} reimpressão(ões) · ${s.total_vias ?? 0} via(s)`;
+    logCards.innerHTML = `
+      <div class="log-card"><small>Registros</small><strong>${logSafe(s.total ?? 0)}</strong></div>
+      <div class="log-card"><small>Impressões concluídas</small><strong class="log-ok">${logSafe(s.impressoes_concluidas ?? 0)}</strong></div>
+      <div class="log-card"><small>Falhas</small><strong class="${(s.falhas||0)?'log-fail':''}">${logSafe(s.falhas ?? 0)}</strong></div>
+      <div class="log-card"><small>Reimpressões</small><strong>${logSafe(s.reimpressoes ?? 0)}</strong></div>
+      <div class="log-card"><small>Clientes encontrados</small><strong>${logSafe(s.clientes_encontrados ?? 0)}</strong></div>
+      <div class="log-card"><small>Operadores atualizaram</small><strong>${logSafe(s.operadores_atualizaram ?? 0)}</strong></div>
+      <div class="log-card"><small>Total de vias</small><strong>${logSafe(s.total_vias ?? 0)}</strong></div>`;
+  }
+  function renderLogTable(entries){
+    if (!entries.length) {
+      logTable.innerHTML = '<p class="pa-note">Nenhum log encontrado para os filtros selecionados.</p>';
+      return;
+    }
+    logTable.innerHTML = '<div class="log-table-wrap"><table class="log-table"><thead><tr>'
+      + '<th>Data</th><th>Hora</th><th>Evento</th><th>Situação</th><th>Pedido</th><th>Cliente</th><th>Cliente encontrado (S/N)</th><th>Operador</th><th>Operador atualizou (S/N)</th><th>Impressão concluída (S/N)</th><th>Vias</th><th>Impressora</th><th>Porta</th><th>Tipo</th><th>Estação</th><th>Job</th><th>Detalhes</th>'
+      + '</tr></thead><tbody>' + entries.map(e => {
+        const details = JSON.stringify(e.detalhes || {});
+        const shortDetails = details.length > 500 ? details.slice(0,500) + '…' : details;
+        return `<tr><td>${logSafe(e.data || '')}</td><td>${logSafe(e.hora || '')}</td><td>${logSafe(e.evento || '')}</td><td>${logSafe(e.status || '')}</td><td>${logSafe(e.pedido ?? '')}</td><td>${logSafe(e.cliente || '')}</td><td>${logSafe(e.cliente_encontrado_sn || '')}</td><td>${logSafe(e.operador || '')}</td><td>${logSafe(e.operador_atualizou_sn || '')}</td><td class="${e.impressao_concluida?'log-ok':'log-fail'}">${logSafe(e.impressao_concluida_sn || '')}</td><td>${logSafe(e.vias ?? '')}</td><td>${logSafe(e.impressora || '')}</td><td>${logSafe(e.porta || '')}</td><td>${logSafe(e.tipo_impressora || '')}</td><td>${logSafe(e.estacao || '')}</td><td>${logSafe(e.job_id ?? '')}</td><td class="wrap">${logSafe(shortDetails)}</td></tr>`;
+      }).join('') + '</tbody></table></div>';
+  }
+  async function loadPrintLogs(showFeedback = false){
+    if (showFeedback) logSummary.textContent = 'Gerando logs…';
+    const q = logQueryParams();
+    q.set('limit', '300');
+    const data = await printAgentApi('print-logs?' + q.toString());
+    renderLogSummary(data);
+    renderLogTable(data.entries || []);
+    return data;
+  }
+  async function downloadPrintLogs(format){
+    const q = logQueryParams();
+    q.set('limit', '5000');
+    q.set('format', format);
+    const csrf = document.cookie.split(';').map(item=>item.trim()).find(item=>item.startsWith('atual_panel_csrf='));
+    const headers = {'X-Printer-Device':printAgentDeviceId()};
+    if (csrf) headers['X-CSRF-Token'] = decodeURIComponent(csrf.split('=').slice(1).join('='));
+    const response = await fetch('/api/print-agent/print-logs?' + q.toString(), {headers});
+    if (!response.ok) {
+      let detail = 'Falha ao gerar o arquivo de logs';
+      try { detail = (await response.json()).detail || detail; } catch (_) {}
+      throw new Error(detail);
+    }
+    const blob = await response.blob();
+    const stamp = new Date().toISOString().slice(0,19).replace(/[-:T]/g,'');
+    const ext = format === 'csv' ? 'csv' : format === 'txt' ? 'txt' : 'json';
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'logs_impressao_' + stamp + '.' + ext;
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    logSummary.textContent = 'Arquivo ' + a.download + ' gerado com ' + format.toUpperCase() + '.';
+  }
+  async function loadLogSettings(){
+    try {
+      const data = await printAgentApi('print-logs/settings');
+      const value = data.retention_days == null ? '' : String(data.retention_days);
+      logRetentionForm.elements.retention_days.value = value;
+    } catch (error) { logFeedback.textContent = error.message; }
+  }
+  if (!queueOnly) {
+    dialog.querySelector('[data-log-generate]').onclick = () => loadPrintLogs(true).catch(error => { logSummary.textContent = error.message; });
+    dialog.querySelectorAll('[data-log-download]').forEach(button => {
+      button.onclick = () => downloadPrintLogs(button.dataset.logDownload).catch(error => { logSummary.textContent = error.message; });
+    });
+    logRetentionForm.onsubmit = async event => {
+      event.preventDefault();
+      try {
+        const raw = logRetentionForm.elements.retention_days.value;
+        const saved = await printAgentApi('print-logs/settings','PUT',{retention_days: raw ? Number(raw) : null});
+        logRetentionForm.elements.retention_days.value = saved.retention_days == null ? '' : String(saved.retention_days);
+        logFeedback.textContent = saved.retention_days == null
+          ? 'Limpeza automática desativada.'
+          : 'Limpeza automática salva: apagar logs com mais de ' + saved.retention_days + ' dias.';
+      } catch (error) { logFeedback.textContent = error.message; }
+    };
+    dialog.querySelector('[data-log-clear]').onclick = async () => {
+      const scope = dialog.querySelector('[data-log-clear-scope]').value;
+      const text = scope === 'all' ? 'todos os logs de impressão' : 'os logs de impressão com mais de ' + scope + ' dias';
+      if (!confirm('Limpar ' + text + '? Esta ação não pode ser desfeita.')) return;
+      try {
+        const body = scope === 'all' ? {clear_all:true} : {older_than_days:Number(scope)};
+        const result = await printAgentApi('print-logs/clear','POST',body);
+        logFeedback.textContent = 'Limpeza concluída: ' + result.deleted + ' log(s) removido(s).';
+        await loadPrintLogs();
+      } catch (error) { logFeedback.textContent = error.message; }
+    };
+    const origSelectPane = selectPane;
+    window.__printAgentSelectPane = origSelectPane;
+  }
 
   function showOrders(orders) {
     const canCreateOrders = printAgentCanCreateOrders();
@@ -515,7 +670,7 @@ async function openPrintAgent({queueOnly = false, pending = false, initialPane =
             <button type="button" data-text-order="${row.id}" data-origin="presencial">Registrar pago · Balcão</button><button type="button" data-text-order="${row.id}" data-origin="">Registrar sem preencher origem</button>
             <button type="button" data-text-order="${row.id}" data-origin="whatsapp">Registrar pago · Online</button>` : ''}
         </div>
-        ${(row.history||[]).length?`<details><summary>Histórico do recebedor</summary><ol>${row.history.map(item=>`<li>${esc(({order_linked:'Pedido vinculado',coupon_prepared:'Cupom preparado',coupon_reprinted:'Cupom reimpresso',print_dialog_closed:'Janela de impressão fechada',message_content_redacted:'Texto da mensagem removido por retenção'}[item.event_type]||item.event_type))}${item.details?.sale_origin?` · ${item.details.sale_origin==='whatsapp'?'Venda WhatsApp':'Venda presencial'}`:''} · ${esc(item.actor)} · ${esc(new Date(item.created_at).toLocaleString('pt-BR'))}${item.copies?` · ${esc(item.copies)} via(s)`:''}</li>`).join('')}</ol></details>`:''}</article>`
+        ${(row.history||[]).length?`<details><summary>Histórico do recebedor</summary><ol>${row.history.map(item=>`<li>${esc(({order_linked:'Pedido vinculado',coupon_prepared:'Cupom preparado',coupon_reprinted:'Cupom reimpresso',print_dialog_closed:'Janela de impressão fechada',customer_updated:'Cliente atualizado pelo operador',message_content_redacted:'Texto da mensagem removido por retenção'}[item.event_type]||item.event_type))}${item.details?.sale_origin?` · ${item.details.sale_origin==='whatsapp'?'Venda WhatsApp':'Venda presencial'}`:''} · ${esc(item.actor)} · ${esc(new Date(item.created_at).toLocaleString('pt-BR'))}${item.copies?` · ${esc(item.copies)} via(s)`:''}</li>`).join('')}</ol></details>`:''}</article>`
     }).join('') : `<p>${queueFilter==='orders'?'Nenhum pedido ou cupom na fila.':queueFilter==='pending'?'Nenhuma mensagem em conferência.':'Nenhum item na fila.'}</p>`;
   }
   try {
@@ -528,6 +683,9 @@ async function openPrintAgent({queueOnly = false, pending = false, initialPane =
         retentionForm.elements.retention_days.value = settings.retention_days == null ? '' : String(settings.retention_days);
         settingsState = {revision:settings.revision,copies:settings.copies,senders:settings.senders,include_bot_numbers:settings.include_bot_numbers,retention_days:settings.retention_days};
       } catch (_) {}
+      loadLogSettings().catch(()=>{});
+    } else if(!queueOnly) {
+      dialog.querySelector('[data-log-config]').hidden = true;
     }
     syncQueueFilterUi();
     await listQueue();

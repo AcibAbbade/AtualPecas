@@ -1,0 +1,962 @@
+--- a/print_agent.py
++++ b/print_agent.py
+@@ -1,6 +1,7 @@
+ """Print queue for the store's dedicated WhatsApp session."""
+ import asyncio
+ import base64
++import csv
+ import gzip
+ import hashlib
+ import io
+@@ -12,6 +13,7 @@
+ import secrets
+ import time
+ import unicodedata
++from zoneinfo import ZoneInfo
+ from concurrent.futures import ThreadPoolExecutor, as_completed
+ import zipfile
+ from datetime import datetime, timedelta, timezone
+@@ -33,11 +35,13 @@
+ router = APIRouter(prefix="/api/print-agent")
+ logger = logging.getLogger(__name__)
+ SESSION = "atual-04"
+-AGENT_VERSION = "20261231.15"
++AGENT_VERSION = "20270101.1"
+ NETWORK_SCAN_SETTING = "wa4_windows_scan_request_v1"
+ NETWORK_MANUAL_SETTING = "wa4_windows_manual_network_printers_v1"
+ TEST_PRINT_SETTING = "wa4_windows_test_print_v1"
+ COLLECTION_ASSISTANT_SETTING = "wa4_collection_assistant_v1"
++PRINT_LOG_SETTING = "print_agent_print_log_settings"
++PRINT_LOG_RETENTION_OPTIONS = (7, 15, 30, 60, 90, 180, 365)
+ TEST_PRINT_TTL_SECONDS = 180
+ RECEIVER_HOST = "waha"
+ SETTING = "print_agent_settings"
+@@ -60,6 +64,15 @@
+     enabled: bool
+ 
+ 
++class PrintLogSettings(BaseModel):
++    retention_days: Literal[7, 15, 30, 60, 90, 180, 365] | None = 90
++
++
++class PrintLogClearIn(BaseModel):
++    clear_all: bool = False
++    older_than_days: int | None = Field(default=None, ge=1, le=3650)
++
++
+ class PrinterDevice(BaseModel):
+     device_id: str = Field(min_length=16, max_length=100, pattern=r"^[A-Za-z0-9_-]+$")
+     device_label: str = Field(default="Computador coletor", min_length=2, max_length=80)
+@@ -143,6 +156,36 @@
+     return settings.model_copy(update={"copies": 2})
+ 
+ 
++def load_print_log_settings(cur):
++    row = cur.execute("SELECT valor FROM app_settings WHERE chave=%s", (PRINT_LOG_SETTING,)).fetchone()
++    if not row:
++        return PrintLogSettings()
++    raw = row["valor"] if isinstance(row, dict) else row[0]
++    try:
++        data = json.loads(raw) if isinstance(raw, str) else raw
++    except (TypeError, ValueError):
++        return PrintLogSettings()
++    if not isinstance(data, dict) or "retention_days" not in data:
++        return PrintLogSettings()
++    retention = data.get("retention_days")
++    if retention is not None and retention not in PRINT_LOG_RETENTION_OPTIONS:
++        retention = 90
++    return PrintLogSettings(retention_days=retention)
++
++
++def _cleanup_print_logs(cur, retention_days):
++    if retention_days is None:
++        return 0
++    schema = cur.execute("SELECT to_regclass('print_agent_print_logs') AS table_name").fetchone()
++    table = schema["table_name"] if isinstance(schema, dict) else schema[0]
++    if not table:
++        return 0
++    result = cur.execute(
++        "DELETE FROM print_agent_print_logs WHERE created_at < now() - (%s * interval '1 day')",
++        (int(retention_days),))
++    return max(0, result.rowcount or 0)
++
++
+ def collection_assistant_enabled(cur):
+     data = win.read(cur, COLLECTION_ASSISTANT_SETTING)
+     if isinstance(data, dict) and isinstance(data.get("enabled"), bool):
+@@ -387,13 +430,220 @@
+     return hashlib.sha256(str(token or "").encode("utf-8")).hexdigest()
+ 
+ 
++PRINT_LOG_EVENTS = {
++    "coupon_prepared": ("Cupom preparado", "preparado"),
++    "order_linked": ("Cliente/pedido vinculado", "vinculado"),
++    "coupon_print_authorized": ("Impressão autorizada", "autorizado"),
++    "coupon_reprinted": ("Reimpressão solicitada", "reimpressao"),
++    "print_dialog_closed": ("Janela de impressão fechada (painel)", "dialogo_fechado"),
++    "native_print_spooled": ("Impressão concluída", "concluida"),
++    "native_print_needs_review": ("Falha na impressão", "falha"),
++    "customer_updated": ("Cliente atualizado pelo operador", "cliente_atualizado"),
++    "printer_designated": ("Impressora designada", "configuracao"),
++    "printer_reassigned": ("Impressora reatribuída", "configuracao"),
++    "printer_claimed": ("Coletor assumiu a impressora", "conexao"),
++    "printer_released": ("Coletor liberou a impressora", "conexao"),
++    "wa4_review": ("Mensagem WA4 em conferência", "revisao"),
++    "teste_impressao_solicitado": ("Teste de impressão solicitado", "teste_pendente"),
++    "teste_impressao_resultado": ("Resultado do teste de impressão", "teste"),
++}
++AUTOMATION_ACTORS = {"", "agente whatsapp 4", "wa4", "coletor térmico", "coletor termico", "sistema"}
++
++
++def _print_log_context(cur, queue_id=None, order_id=None):
++    queue = None
++    snapshot = None
++    if queue_id is not None:
++        queue = cur.execute("""SELECT id,message_id,sender,suggested_order_number,order_id,sale_origin,
++            linked_by,issued_by,issued_at,payload_snapshot,copies,created_at,message_occurred_at,
++            wa4_intake,wa4_review FROM print_agent_queue WHERE id=%s""", (queue_id,)).fetchone()
++        if queue and order_id is None:
++            order_id = queue.get("order_id")
++    if queue is None and order_id is not None:
++        queue = cur.execute("""SELECT id,message_id,sender,suggested_order_number,order_id,sale_origin,
++            linked_by,issued_by,issued_at,payload_snapshot,copies,created_at,message_occurred_at,
++            wa4_intake,wa4_review FROM print_agent_queue WHERE order_id=%s ORDER BY id DESC LIMIT 1""",
++            (order_id,)).fetchone()
++    if queue and order_id is None:
++        order_id = queue.get("order_id")
++    order = None
++    if order_id is not None:
++        order = cur.execute("""SELECT o.id,o.order_number,o.status,o.source,o.sale_origin,o.requested_at,
++            o.customer_id,o.customer_name_snapshot,o.customer_phone_snapshot,
++            o.customer_commercial_name_snapshot,c.name AS contact_name,c.phone AS contact_phone
++            FROM customer_orders o LEFT JOIN contacts c ON c.id=o.customer_id WHERE o.id=%s""",
++            (order_id,)).fetchone()
++    if queue and isinstance(queue.get("payload_snapshot"), dict):
++        snapshot = queue["payload_snapshot"]
++    order_snapshot = snapshot.get("order") if isinstance(snapshot, dict) and isinstance(snapshot.get("order"), dict) else {}
++    items = None
++    if isinstance(snapshot, dict) and isinstance(snapshot.get("items"), list):
++        items = snapshot["items"]
++    elif order_id is not None:
++        rows = cur.execute("""SELECT product_name_snapshot AS name,quantity,unit_snapshot AS unit,
++            coalesce(unit_price_paid_snapshot,unit_price_snapshot) AS price
++            FROM customer_order_items WHERE order_id=%s AND status NOT IN ('cancelado','indisponivel')
++            ORDER BY id""", (order_id,)).fetchall()
++        items = [dict(r) if isinstance(r, dict) else {"name": r[0], "quantity": r[1], "unit": r[2], "price": r[3]} for r in rows]
++    total_items = None
++    total_amount = None
++    if items:
++        try:
++            total_items = sum(int(item.get("quantity") or 0) for item in items if isinstance(item, dict))
++            total_amount = sum((Decimal(str(item.get("quantity") or 0)) * Decimal(str(item.get("price") or 0))
++                                for item in items if isinstance(item, dict)), Decimal("0"))
++        except (TypeError, ValueError):
++            pass
++    customer_name = None
++    customer_phone = None
++    if order:
++        customer_name = order.get("customer_name_snapshot") or order.get("contact_name")
++        customer_phone = order.get("customer_phone_snapshot") or order.get("contact_phone")
++    if not customer_name:
++        customer_name = order_snapshot.get("customer_name")
++    selection = win.read(cur, win.SELECTION) or {}
++    selection = selection if isinstance(selection, dict) else {}
++    station_id = str(selection.get("station") or "")
++    report = win.report_for(win.collectors(cur), station_id) if station_id else None
++    printer = {}
++    if selection.get("mode") != "paused" and selection.get("name"):
++        printer = {
++            "name": str(selection.get("name") or ""),
++            "port": str(selection.get("port") or ""),
++            "kind": str(selection.get("kind") or ""),
++            "host": str(selection.get("host") or ""),
++            "hardware_id": "",
++        }
++        if report:
++            for candidate in report.get("printers", []) or []:
++                if (candidate.get("name"), candidate.get("port")) == (selection.get("name"), selection.get("port")):
++                    printer["hardware_id"] = str(candidate.get("hardware_id") or "")
++                    break
++    return {
++        "queue": queue, "order": order, "snapshot": snapshot, "items": items,
++        "order_id": order_id, "queue_id": queue.get("id") if queue else queue_id,
++        "customer_id": order.get("customer_id") if order else None,
++        "customer_name": customer_name, "customer_phone": customer_phone,
++        "customer_found": bool(order and (order.get("customer_id") or customer_name)),
++        "total_items": total_items, "total_amount": total_amount,
++        "order_snapshot": order_snapshot, "selection": selection, "report": report,
++        "station_id": station_id,
++        "station_label": str((report or {}).get("label") or ""),
++        "agent_version": str((report or {}).get("agent_version") or ""),
++        "printer": printer,
++    }
++
++
++def _record_print_log(cur, event_type, *, queue_id=None, order_id=None, actor="Sistema",
++                      device_id=None, copies=None, job_id=None, status=None, printed=None,
++                      operator_updated=None, operator_acted=None, printer=None, details=None,
++                      created_at=None, source_key=None, duration_ms=None):
++    label, default_status = PRINT_LOG_EVENTS.get(event_type, (event_type, "info"))
++    ctx = _print_log_context(cur, queue_id=queue_id, order_id=order_id)
++    queue = ctx["queue"]
++    order = ctx["order"]
++    printer_data = dict(ctx["printer"] or {})
++    if isinstance(printer, dict):
++        for key, value in printer.items():
++            if value not in (None, ""):
++                printer_data[key] = value
++    actor_text = str(actor or "Sistema")[:180]
++    if operator_acted is None:
++        operator_acted = actor_text.strip().lower() not in AUTOMATION_ACTORS
++    if operator_updated is None:
++        operator_updated = event_type == "customer_updated"
++    if printed is None:
++        printed = event_type == "native_print_spooled"
++    if status is None:
++        status = default_status
++    copy_count = copies
++    if copy_count is None and queue:
++        copy_count = queue.get("copies")
++    if copy_count is None and ctx["snapshot"]:
++        try:
++            copy_count = int(ctx["snapshot"].get("copies") or 0) or None
++        except (TypeError, ValueError):
++            copy_count = None
++    if copy_count is None and ctx["order_id"]:
++        copy_count = 2
++    channel = (details or {}).get("channel") if isinstance(details, dict) else None
++    if not channel:
++        channel = "whatsapp_04" if queue and queue.get("message_id") else ("painel" if ctx["order_id"] else None)
++    sale_origin = None
++    if isinstance(details, dict):
++        sale_origin = details.get("sale_origin")
++    if sale_origin is None and queue:
++        sale_origin = queue.get("sale_origin")
++    if sale_origin is None and order:
++        sale_origin = order.get("sale_origin")
++    log_details = dict(details or {}) if isinstance(details, dict) else {}
++    log_details.setdefault("evento", label)
++    if queue:
++        log_details.setdefault("fila", {
++            "id": queue.get("id"), "message_id": queue.get("message_id"),
++            "remetente": queue.get("sender"), "sugestao_pedido": queue.get("suggested_order_number"),
++            "origem": queue.get("sale_origin"), "vinculado_por": queue.get("linked_by"),
++            "emitido_por": queue.get("issued_by"), "emitido_em": queue.get("issued_at"),
++            "criado_em": queue.get("created_at"), "mensagem_em": queue.get("message_occurred_at"),
++            "wa4_intake": queue.get("wa4_intake"), "wa4_review": queue.get("wa4_review"),
++        })
++    if order:
++        log_details.setdefault("pedido", {
++            "id": str(order.get("id")), "numero": order.get("order_number"),
++            "status": order.get("status"), "origem": order.get("source"),
++            "origem_venda": order.get("sale_origin"), "solicitado_em": order.get("requested_at"),
++            "cliente_id": str(order.get("customer_id")) if order.get("customer_id") else None,
++            "cliente": ctx["customer_name"], "telefone": ctx["customer_phone"],
++            "comercial": order.get("customer_commercial_name_snapshot"),
++        })
++    if ctx["items"]:
++        log_details.setdefault("itens", ctx["items"])
++    if printer_data:
++        log_details.setdefault("impressora", printer_data)
++    log_details.setdefault("coletor", {
++        "station": ctx["station_id"] or None, "label": ctx["station_label"] or None,
++        "agent_version": ctx["agent_version"] or None,
++        "selecao_modo": ctx["selection"].get("mode") if ctx["selection"] else None,
++        "selecao_impressora": ctx["selection"].get("name") if ctx["selection"] else None,
++        "selecao_porta": ctx["selection"].get("port") if ctx["selection"] else None,
++    })
++    message_id = queue.get("message_id") if queue else None
++    sender = queue.get("sender") if queue else None
++    cur.execute("""INSERT INTO print_agent_print_logs
++        (created_at,source_key,event_type,event_label,status,queue_id,order_id,order_number,order_status,
++         customer_id,customer_name,customer_phone,customer_found,operator_acted,operator_updated,printed,
++         actor,device_id,station_label,printer_name,printer_port,printer_kind,printer_host,print_mode,
++         printer_hardware_id,agent_version,copies,job_id,channel,sale_origin,message_id,sender,
++         total_items,total_amount,duration_ms,details)
++        VALUES (COALESCE(%s, now()), %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
++                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb)
++        ON CONFLICT (source_key) DO NOTHING""",
++        (created_at, source_key, event_type, label, status,
++         ctx["queue_id"] if queue else queue_id,
++         ctx["order_id"], order.get("order_number") if order else None, order.get("status") if order else None,
++         ctx["customer_id"], ctx["customer_name"], ctx["customer_phone"], bool(ctx["customer_found"]),
++         bool(operator_acted), bool(operator_updated), bool(printed), actor_text, device_id,
++         ctx["station_label"] or None,
++         printer_data.get("name") or None, printer_data.get("port") or None,
++         printer_data.get("kind") or None, printer_data.get("host") or None,
++         printer_data.get("mode") or printer_data.get("kind") or None,
++         printer_data.get("hardware_id") or None, ctx["agent_version"] or None,
++         copy_count, job_id, channel, sale_origin, message_id, sender,
++         ctx["total_items"], ctx["total_amount"], duration_ms,
++         json.dumps(log_details, ensure_ascii=False, default=str)))
++
++
+ def _record_event(cur, event_type, *, queue_id=None, order_id=None, operator="Operador",
+                   device_id=None, copies=None, details=None):
+-    cur.execute("""INSERT INTO print_agent_queue_events
++    inserted = cur.execute("""INSERT INTO print_agent_queue_events
+         (queue_id,order_id,event_type,actor,device_id,copies,details)
+-        VALUES (%s,%s,%s,%s,%s,%s,%s::jsonb)""",
++        VALUES (%s,%s,%s,%s,%s,%s,%s::jsonb) RETURNING id""",
+         (queue_id, order_id, event_type, operator, device_id, copies,
+-         json.dumps(details or {}, ensure_ascii=False)))
++         json.dumps(details or {}, ensure_ascii=False))).fetchone()
++    event_id = inserted["id"] if isinstance(inserted, dict) else inserted[0]
++    _record_print_log(cur, event_type, queue_id=queue_id, order_id=order_id, actor=operator,
++                      device_id=device_id, copies=copies, details=details,
++                      source_key=f"event:{event_id}")
+ 
+ 
+ def _require_printer_admin(request):
+@@ -602,8 +852,11 @@
+             return {"ready": False, "redacted": 0}
+         config = load_settings(cur)
+         redacted = _cleanup_retained_message_bodies(cur, config.retention_days)
++        log_settings = load_print_log_settings(cur)
++        logs_deleted = _cleanup_print_logs(cur, log_settings.retention_days)
+         sample = _record_storage_sample(cur)
+-    return {"ready": True, "redacted": redacted, "database_bytes": sample["database_bytes"]}
++    return {"ready": True, "redacted": redacted, "print_logs_deleted": logs_deleted,
++            "database_bytes": sample["database_bytes"]}
+ 
+ 
+ def receiver_only_enabled():
+@@ -2353,6 +2606,11 @@
+             (order["id"], json.dumps({"queue_id": queue_id, "actor": actor(request),
+                                       "previous_customer_id": str(order["customer_id"]),
+                                       "customer_id": str(customer["id"])})))
++        _record_event(cur, "customer_updated", queue_id=queue_id, order_id=order["id"],
++                      operator=actor(request),
++                      details={"customer_id": str(customer["id"]), "customer_name": customer["name"],
++                               "customer_phone": customer["phone"],
++                               "previous_customer_id": str(order["customer_id"])})
+         return {"updated": True}
+ 
+ 
+@@ -2452,6 +2710,16 @@
+ class NativePrintResult(BaseModel):
+     job_id: int = Field(gt=0)
+     accepted: bool
++    station: str = Field(default="", max_length=80)
++    agent_version: str = Field(default="", max_length=40)
++    printer_name: str = Field(default="", max_length=240)
++    printer_port: str = Field(default="", max_length=240)
++    printer_kind: str = Field(default="", max_length=40)
++    printer_host: str = Field(default="", max_length=240)
++    mode: str = Field(default="", max_length=40)
++    elapsed_ms: int | None = Field(default=None, ge=0)
++    detail: str = Field(default="", max_length=1200)
++    order_number: str = Field(default="", max_length=40)
+ 
+ 
+ def _native_printer_token():
+@@ -2769,6 +3037,17 @@
+                 tp["result"] = detail or ("Impressão concluída" if report_tp.ok else "Falha na impressão")
+                 tp["completed_at"] = stamp
+                 win.save(cur, TEST_PRINT_SETTING, tp)
++                _record_print_log(cur, "teste_impressao_resultado",
++                                  actor=tp.get("requested_by") or "Coletor térmico",
++                                  device_id=str(payload.station), copies=2,
++                                  status="concluida" if report_tp.ok else "falha",
++                                  printed=bool(report_tp.ok),
++                                  printer={"name": tp.get("name"), "port": tp.get("port"),
++                                           "kind": tp.get("kind"), "mode": tp.get("kind")},
++                                  details={"test_id": tp.get("id"), "detail": detail or tp.get("result"),
++                                           "station": str(payload.station),
++                                           "agent_version": payload.agent_version,
++                                           "ok": bool(report_tp.ok), "teste": True})
+         scan = cur.execute("SELECT valor FROM app_settings WHERE chave=%s", (NETWORK_SCAN_SETTING,)).fetchone()
+         try:
+             scan_data = json.loads(scan["valor"]) if scan else {}
+@@ -2902,6 +3181,14 @@
+             "requested_by": operator, "requested_at": stamp, "payload": test_payload,
+         }
+         win.save(cur, TEST_PRINT_SETTING, record)
++        _record_print_log(cur, "teste_impressao_solicitado", actor=operator,
++                          device_id=str(payload.station), copies=2, status="pendente",
++                          printer={"name": payload.name, "port": payload.port,
++                                   "kind": payload.kind, "mode": payload.kind},
++                          details={"test_id": request_id, "station": str(payload.station),
++                                   "station_label": report.get("label"),
++                                   "agent_version": report.get("agent_version"),
++                                   "teste": True})
+     return {"ok": True, "test_print": _test_print_public(record, now_ts)}
+ 
+ 
+@@ -3024,6 +3311,13 @@
+ def record_native_print_result(payload: NativePrintResult, request: Request):
+     _authorize_native_printer(request)
+     state = "spooled" if payload.accepted else "needs_review"
++    event_type = "native_print_spooled" if payload.accepted else "native_print_needs_review"
++    printer = {
++        "name": payload.printer_name or None, "port": payload.printer_port or None,
++        "kind": payload.printer_kind or None, "host": payload.printer_host or None,
++        "mode": payload.mode or payload.printer_kind or None,
++    }
++    log_details = payload.model_dump(exclude_none=True)
+     with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+         row = cur.execute("""UPDATE print_agent_queue SET payload_snapshot=payload_snapshot ||
+             jsonb_build_object('native_state',%s::text)
+@@ -3033,11 +3327,25 @@
+             cur.execute("""INSERT INTO audit_events(event_type,entity_type,entity_id,payload)
+                 VALUES (%s,'customer_order',%s,%s::jsonb)""",
+                 ("native_print_" + state, row["order_id"], json.dumps({"job_id": payload.job_id, "copies": 2})))
++            _record_print_log(cur, event_type, queue_id=payload.job_id, order_id=row["order_id"],
++                              actor="Coletor térmico", device_id=payload.station or None,
++                              copies=2, job_id=payload.job_id,
++                              status="concluida" if payload.accepted else "falha",
++                              printed=bool(payload.accepted), printer=printer,
++                              details=log_details, duration_ms=payload.elapsed_ms)
+         else:
+             row = cur.execute("""UPDATE print_agent_queue SET payload_snapshot=payload_snapshot ||
+                 jsonb_build_object('training_state',%s::text)
+                 WHERE id=%s AND order_id IS NULL AND wa4_review=%s AND payload_snapshot->>'training_state'='claimed'
+                 RETURNING id""",(state,payload.job_id,_TEST_REVIEW)).fetchone()
++            if row:
++                log_details["treinamento"] = True
++                _record_print_log(cur, event_type, queue_id=payload.job_id, order_id=None,
++                                  actor="Coletor térmico", device_id=payload.station or None,
++                                  copies=2, job_id=payload.job_id,
++                                  status="concluida" if payload.accepted else "falha",
++                                  printed=bool(payload.accepted), printer=printer,
++                                  details=log_details, duration_ms=payload.elapsed_ms)
+     return {"recorded": bool(row)}
+ 
+ 
+@@ -3136,6 +3444,246 @@
+     return {"recorded": True, "physical_output_confirmed": False}
+ 
+ 
++def _print_log_entry(row):
++    local = row["created_at"].astimezone(ZoneInfo("America/Sao_Paulo")) if row.get("created_at") else None
++    details = row.get("details")
++    if isinstance(details, str):
++        try:
++            details = json.loads(details)
++        except (TypeError, ValueError):
++            details = {"raw": details}
++    if not isinstance(details, dict):
++        details = {}
++    total_amount = row.get("total_amount")
++    if total_amount is not None:
++        try:
++            total_amount = float(total_amount)
++        except (TypeError, ValueError):
++            total_amount = None
++    def sn(value):
++        return "Sim" if value else "Não"
++    return {
++        "id": row["id"],
++        "created_at": row["created_at"].isoformat() if row.get("created_at") else None,
++        "data": local.strftime("%d/%m/%Y") if local else None,
++        "hora": local.strftime("%H:%M:%S") if local else None,
++        "data_hora": local.strftime("%d/%m/%Y %H:%M:%S") if local else None,
++        "event_type": row.get("event_type"),
++        "evento": row.get("event_label") or row.get("event_type"),
++        "status": row.get("status"),
++        "queue_id": row.get("queue_id"),
++        "order_id": str(row["order_id"]) if row.get("order_id") else None,
++        "pedido": row.get("order_number"),
++        "status_pedido": row.get("order_status"),
++        "cliente": row.get("customer_name"),
++        "cliente_telefone": row.get("customer_phone"),
++        "cliente_encontrado": bool(row.get("customer_found")),
++        "cliente_encontrado_sn": sn(row.get("customer_found")),
++        "operador": row.get("actor"),
++        "operador_atuou": bool(row.get("operator_acted")),
++        "operador_atuou_sn": sn(row.get("operator_acted")),
++        "operador_atualizou": bool(row.get("operator_updated")),
++        "operador_atualizou_sn": sn(row.get("operator_updated")),
++        "impressao_concluida": bool(row.get("printed")),
++        "impressao_concluida_sn": sn(row.get("printed")),
++        "vias": row.get("copies"),
++        "job_id": row.get("job_id"),
++        "impressora": row.get("printer_name"),
++        "porta": row.get("printer_port"),
++        "tipo_impressora": row.get("printer_kind"),
++        "host": row.get("printer_host"),
++        "modo": row.get("print_mode"),
++        "hardware_id": row.get("printer_hardware_id"),
++        "estacao": row.get("station_label"),
++        "device_id": row.get("device_id"),
++        "agent_version": row.get("agent_version"),
++        "canal": row.get("channel"),
++        "origem_venda": row.get("sale_origin"),
++        "message_id": row.get("message_id"),
++        "remetente": row.get("sender"),
++        "itens": row.get("total_items"),
++        "valor_total": total_amount,
++        "duracao_ms": row.get("duration_ms"),
++        "detalhes": details,
++    }
++
++
++def _print_log_csv(entries):
++    buffer = io.StringIO()
++    headers = ["ID", "Data", "Hora", "Evento", "Status", "Pedido", "Status do pedido", "Fila",
++               "Cliente", "Telefone", "Cliente encontrado (S/N)", "Operador",
++               "Operador atuou (S/N)", "Operador atualizou (S/N)", "Impressão concluída (S/N)",
++               "Vias", "Job ID", "Impressora", "Porta", "Tipo de impressora", "Host", "Modo",
++               "Hardware ID", "Estação", "Device ID", "Versão do agente", "Canal",
++               "Origem da venda", "Mensagem ID", "Remetente", "Itens", "Valor total (R$)",
++               "Duração (ms)", "Detalhes (JSON)"]
++    writer = csv.writer(buffer, delimiter=";", lineterminator="\r\n", quoting=csv.QUOTE_MINIMAL)
++    writer.writerow(headers)
++    for e in entries:
++        writer.writerow([
++            e.get("id"), e.get("data"), e.get("hora"), e.get("evento"), e.get("status"),
++            e.get("pedido"), e.get("status_pedido"), e.get("queue_id"), e.get("cliente"),
++            e.get("cliente_telefone"), e.get("cliente_encontrado_sn"), e.get("operador"),
++            e.get("operador_atuou_sn"), e.get("operador_atualizou_sn"), e.get("impressao_concluida_sn"),
++            e.get("vias"), e.get("job_id"), e.get("impressora"), e.get("porta"),
++            e.get("tipo_impressora"), e.get("host"), e.get("modo"), e.get("hardware_id"),
++            e.get("estacao"), e.get("device_id"), e.get("agent_version"), e.get("canal"),
++            e.get("origem_venda"), e.get("message_id"), e.get("remetente"), e.get("itens"),
++            (f"{e['valor_total']:.2f}" if e.get("valor_total") is not None else ""),
++            e.get("duracao_ms"), json.dumps(e.get("detalhes") or {}, ensure_ascii=False, default=str),
++        ])
++    return "\ufeff" + buffer.getvalue()
++
++
++def _print_log_txt(entries, generated_at):
++    lines = [f"Atual Peças — Logs de impressão — gerado em {generated_at}", ""]
++    for e in entries:
++        lines.append(f"[{e.get('data_hora') or ''}] {e.get('evento') or e.get('event_type')} ({e.get('status') or '-'}) · Log #{e.get('id')}")
++        lines.append(f"  Data/Hora: {e.get('data') or '-'} {e.get('hora') or '-'}")
++        lines.append(f"  Pedido: {e.get('pedido') or '-'} · Status do pedido: {e.get('status_pedido') or '-'} · Fila: {e.get('queue_id') or '-'}")
++        lines.append(f"  Cliente: {e.get('cliente') or '-'} · Telefone: {e.get('cliente_telefone') or '-'} · Cliente encontrado (S/N): {e.get('cliente_encontrado_sn')}")
++        lines.append(f"  Operador: {e.get('operador') or '-'} · Operador atuou (S/N): {e.get('operador_atuou_sn')} · Operador atualizou (S/N): {e.get('operador_atualizou_sn')}")
++        lines.append(f"  Impressão concluída (S/N): {e.get('impressao_concluida_sn')} · Vias: {e.get('vias') if e.get('vias') is not None else '-'} · Job ID: {e.get('job_id') or '-'}")
++        lines.append(f"  Impressora: {e.get('impressora') or '-'} · Porta: {e.get('porta') or '-'} · Tipo: {e.get('tipo_impressora') or '-'} · Modo: {e.get('modo') or '-'} · Host: {e.get('host') or '-'} · Hardware: {e.get('hardware_id') or '-'}")
++        lines.append(f"  Estação: {e.get('estacao') or '-'} · Device: {e.get('device_id') or '-'} · Agente: {e.get('agent_version') or '-'}")
++        lines.append(f"  Canal: {e.get('canal') or '-'} · Origem da venda: {e.get('origem_venda') or '-'} · Mensagem: {e.get('message_id') or '-'} · Remetente: {e.get('remetente') or '-'}")
++        lines.append(f"  Itens: {e.get('itens') if e.get('itens') is not None else '-'} · Valor total: {e.get('valor_total') if e.get('valor_total') is not None else '-'} · Duração: {e.get('duracao_ms') if e.get('duracao_ms') is not None else '-'} ms")
++        lines.append("  Detalhes: " + json.dumps(e.get("detalhes") or {}, ensure_ascii=False, default=str))
++        lines.append("")
++    return "\n".join(lines)
++
++
++@router.get("/print-logs")
++def list_print_logs(
++    days: int | None = Query(default=None, ge=1, le=3650),
++    status: str | None = Query(default=None, max_length=80),
++    event_type: str | None = Query(default=None, max_length=80),
++    order_number: int | None = Query(default=None, ge=1),
++    limit: int = Query(default=500, ge=1, le=5000),
++    format: str = Query(default="json", pattern="^(json|csv|txt)$"),
++):
++    where = ["1=1"]
++    params = []
++    if days is not None:
++        where.append("created_at >= now() - (%s * interval '1 day')")
++        params.append(days)
++    if status:
++        where.append("status=%s")
++        params.append(status)
++    if event_type:
++        where.append("event_type=%s")
++        params.append(event_type)
++    if order_number is not None:
++        where.append("order_number=%s")
++        params.append(order_number)
++    where_sql = " AND ".join(where)
++    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
++        summary = cur.execute(f"""SELECT count(*)::int AS total,
++            count(*) FILTER (WHERE printed)::int AS impressoes_concluidas,
++            count(*) FILTER (WHERE status='falha')::int AS falhas,
++            count(*) FILTER (WHERE event_type='coupon_reprinted')::int AS reimpressoes,
++            count(*) FILTER (WHERE customer_found)::int AS clientes_encontrados,
++            count(*) FILTER (WHERE operator_acted)::int AS operadores_atuaram,
++            count(*) FILTER (WHERE operator_updated)::int AS operadores_atualizaram,
++            coalesce(sum(copies),0)::int AS total_vias
++            FROM print_agent_print_logs WHERE {where_sql}""", params).fetchone()
++        rows = cur.execute(f"""SELECT * FROM print_agent_print_logs
++            WHERE {where_sql} ORDER BY created_at DESC, id DESC LIMIT %s""", params + [limit]).fetchall()
++    entries = [_print_log_entry(row) for row in rows]
++    generated = datetime.now(ZoneInfo("America/Sao_Paulo")).strftime("%d/%m/%Y %H:%M:%S")
++    if format == "csv":
++        stamp = datetime.now(ZoneInfo("America/Sao_Paulo")).strftime("%Y%m%d_%H%M%S")
++        return Response(content=_print_log_csv(entries), media_type="text/csv; charset=utf-8",
++                        headers={"Content-Disposition": f'attachment; filename="logs_impressao_{stamp}.csv"',
++                                 "Cache-Control": "no-store"})
++    if format == "txt":
++        stamp = datetime.now(ZoneInfo("America/Sao_Paulo")).strftime("%Y%m%d_%H%M%S")
++        return Response(content=_print_log_txt(entries, generated), media_type="text/plain; charset=utf-8",
++                        headers={"Content-Disposition": f'attachment; filename="logs_impressao_{stamp}.txt"',
++                                 "Cache-Control": "no-store"})
++    return {"generated_at": generated, "filters": {"days": days, "status": status,
++            "event_type": event_type, "order_number": order_number, "limit": limit},
++            "summary": summary, "count": len(entries), "entries": entries}
++
++
++@router.get("/print-logs/settings")
++def get_print_log_settings():
++    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
++        model = load_print_log_settings(cur)
++    return {"retention_days": model.retention_days, "options": list(PRINT_LOG_RETENTION_OPTIONS)}
++
++
++@router.put("/print-logs/settings")
++def save_print_log_settings(payload: PrintLogSettings, request: Request):
++    _require_printer_admin(request)
++    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
++        cur.execute("""INSERT INTO app_settings(chave,valor,descricao) VALUES (%s,%s,%s)
++            ON CONFLICT (chave) DO UPDATE SET valor=EXCLUDED.valor""",
++            (PRINT_LOG_SETTING, payload.model_dump_json(),
++             "Retenção automática dos logs de impressão"))
++    return payload.model_dump()
++
++
++@router.post("/print-logs/clear")
++def clear_print_logs(payload: PrintLogClearIn, request: Request):
++    _require_printer_admin(request)
++    if not payload.clear_all and payload.older_than_days is None:
++        raise HTTPException(422, "Informe clear_all ou older_than_days")
++    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
++        if payload.older_than_days is not None:
++            result = cur.execute(
++                "DELETE FROM print_agent_print_logs WHERE created_at < now() - (%s * interval '1 day')",
++                (int(payload.older_than_days),))
++        else:
++            result = cur.execute("DELETE FROM print_agent_print_logs")
++        deleted = max(0, result.rowcount or 0)
++        cur.execute("""INSERT INTO audit_events(event_type,entity_type,payload)
++            VALUES ('print_logs_cleared','print_agent',%s::jsonb)""",
++            (json.dumps({"actor": actor(request), "deleted": deleted,
++                         "clear_all": bool(payload.clear_all),
++                         "older_than_days": payload.older_than_days}, ensure_ascii=False),))
++    return {"ok": True, "deleted": deleted}
++
++
++def backfill_print_logs():
++    """Popula logs históricos a partir de eventos/auditoria (idempotente por source_key)."""
++    with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
++        schema = cur.execute("SELECT to_regclass('print_agent_print_logs') AS table_name").fetchone()
++        table = schema["table_name"] if isinstance(schema, dict) else schema[0]
++        if not table:
++            return {"ready": False, "processed": 0}
++        processed = 0
++        events = cur.execute("""SELECT id,queue_id,order_id,event_type,actor,device_id,copies,
++            details,created_at FROM print_agent_queue_events ORDER BY id""").fetchall()
++        for ev in events:
++            _record_print_log(cur, ev["event_type"], queue_id=ev["queue_id"], order_id=ev["order_id"],
++                              actor=ev["actor"], device_id=ev["device_id"], copies=ev["copies"],
++                              details=ev["details"] if isinstance(ev["details"], dict) else {},
++                              created_at=ev["created_at"], source_key=f"event:{ev['id']}")
++            processed += 1
++        audits = cur.execute("""SELECT id,event_type,entity_id,payload,created_at FROM audit_events
++            WHERE event_type IN ('native_print_spooled','native_print_needs_review','print_order_customer_reassigned')
++            ORDER BY id""").fetchall()
++        for audit in audits:
++            payload = audit["payload"] if isinstance(audit["payload"], dict) else {}
++            if audit["event_type"] == "print_order_customer_reassigned":
++                _record_print_log(cur, "customer_updated", queue_id=payload.get("queue_id"),
++                                  order_id=audit["entity_id"], actor=payload.get("actor") or "Operador",
++                                  details=payload, created_at=audit["created_at"],
++                                  source_key=f"audit:{audit['id']}")
++            else:
++                accepted = audit["event_type"] == "native_print_spooled"
++                _record_print_log(cur, "native_print_spooled" if accepted else "native_print_needs_review",
++                                  queue_id=payload.get("job_id"), order_id=audit["entity_id"],
++                                  actor="Coletor térmico", copies=payload.get("copies") or 2,
++                                  job_id=payload.get("job_id"),
++                                  status="concluida" if accepted else "falha",
++                                  printed=accepted, details=payload,
++                                  created_at=audit["created_at"], source_key=f"audit:{audit['id']}")
++            processed += 1
++        return {"ready": True, "processed": processed}
++
++
+ @router.get("/storage")
+ def storage_report():
+     with _db() as conn, conn.cursor(row_factory=dict_row) as cur:
+--- a/static/print-agent.js
++++ b/static/print-agent.js
+@@ -261,7 +261,7 @@
+     dialog.print-agent [hidden]{display:none!important}
+     dialog.print-agent .pa-header{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 8px;padding:9px 12px;background:#222426;color:#fff;border-radius:4px}
+     dialog.print-agent .pa-header h2{margin:0;font-size:18px}
+-    dialog.print-agent .pa-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-bottom:8px;padding:4px;border:1px solid #9ca5aa;border-radius:5px;background:linear-gradient(#f8f9f9,#d0d3d4);box-shadow:inset 0 1px 2px #fff,0 2px 3px #0002}
++    dialog.print-agent .pa-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin-bottom:8px;padding:4px;border:1px solid #9ca5aa;border-radius:5px;background:linear-gradient(#f8f9f9,#d0d3d4);box-shadow:inset 0 1px 2px #fff,0 2px 3px #0002}
+     dialog.print-agent .pa-tabs button,dialog.print-agent button{min-height:36px;padding:6px 10px;border:1px solid #9ba4a9;border-radius:4px;background:linear-gradient(#fff,#d6d9da);color:#202326;font-weight:650;box-shadow:inset 0 1px 0 #fff,0 2px 3px #0003;cursor:pointer}
+     dialog.print-agent .pa-tabs button[aria-selected="true"]{background:linear-gradient(#47728c,#31556c);border-color:#28495c;color:#fff;box-shadow:inset 0 1px 0 #ffffff80,inset 0 -2px 0 #172d3a45,0 2px 3px #0004}
+     dialog.print-agent :is(button,input,select,textarea):focus-visible{outline:2px solid #31556c;outline-offset:2px}
+@@ -284,6 +284,17 @@
+     dialog.print-agent .collector-card.active{border-color:#31556c;box-shadow:0 0 0 2px #31556c22}
+     dialog.print-agent .collector-printer.active{background:#eef6ee;border-color:#6aa57a}
+     dialog.print-agent .collector-pill.active{background:#31556c;color:#fff}
++    dialog.print-agent .log-table-wrap{max-height:340px;overflow:auto;border:1px solid #b7bfc3;border-radius:4px;background:#fff}
++    dialog.print-agent table.log-table{width:100%;border-collapse:collapse;font-size:11px}
++    dialog.print-agent table.log-table th,dialog.print-agent table.log-table td{padding:4px 6px;border-bottom:1px solid #dfe4e7;text-align:left;vertical-align:top;white-space:nowrap}
++    dialog.print-agent table.log-table th{position:sticky;top:0;background:#31556c;color:#fff;z-index:1}
++    dialog.print-agent table.log-table td.wrap{white-space:normal;min-width:180px;max-width:340px;overflow-wrap:anywhere}
++    dialog.print-agent .log-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:6px;margin:8px 0}
++    dialog.print-agent .log-card{padding:7px 9px;border:1px solid #b7c4cf;border-radius:5px;background:#fff}
++    dialog.print-agent .log-card small{display:block;font-size:10px;color:#46545b;text-transform:uppercase;letter-spacing:.03em}
++    dialog.print-agent .log-card strong{display:block;font-size:17px;color:#213c50}
++    dialog.print-agent .log-ok{color:#1d5f31;font-weight:700}
++    dialog.print-agent .log-fail{color:#8a1f1f;font-weight:700}
+     @media(max-width:650px){dialog.print-agent{width:calc(100vw - 10px);max-height:calc(100dvh - 10px);padding:7px}dialog.print-agent .pa-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}dialog.print-agent .pa-pane{padding:8px}}
+   </style>
+   <header class="pa-header"><h2>${queueOnly?'Fila de pedidos · WhatsApp 4':'Agente de impressão'}</h2><button type="button" aria-label="Fechar" data-close>×</button></header>
+@@ -291,6 +302,7 @@
+     <button type="button" role="tab" data-pane-target="printer" aria-selected="true">Computador coletor</button>
+     <button type="button" role="tab" data-pane-target="queue" aria-selected="false">Fila e cupons</button>
+     <button type="button" role="tab" data-pane-target="storage" aria-selected="false">Armazenamento</button>
++    <button type="button" role="tab" data-pane-target="logs" aria-selected="false">Logs de impressão</button>
+   </nav>
+   <div class="pa-content">
+     <section class="pa-pane" role="tabpanel" data-pane="printer"><section data-win-config hidden>
+@@ -380,6 +392,32 @@
+       <div data-matches></div><div data-queue></div>
+       <div class="pa-actions" data-pages hidden><button type="button" data-first>Mais recentes</button><button type="button" data-older>Mais antigas</button></div>
+     </section>
++    <section class="pa-pane" role="tabpanel" data-pane="logs" hidden><h3>Logs de impressão</h3>
++      <p class="pa-note">Gere, visualize e baixe os registros de impressão com pedido, cliente encontrado (S/N), operador e se atualizou (S/N), data/hora, impressão concluída (S/N), vias, impressora, porta, tipo, estação, agente, job e diagnóstico.</p>
++      <form data-log-filters>
++        <div class="pa-grid">
++          <label>Período<select name="days"><option value="7">7 dias</option><option value="30" selected>30 dias</option><option value="90">90 dias</option><option value="180">180 dias</option><option value="365">365 dias</option><option value="">Tudo</option></select></label>
++          <label>Situação<select name="status"><option value="">Todas</option><option value="concluida">Concluída</option><option value="falha">Falha</option><option value="autorizado">Autorizada</option><option value="preparado">Preparado</option><option value="vinculado">Vinculado</option><option value="reimpressao">Reimpressão</option><option value="dialogo_fechado">Diálogo fechado</option><option value="cliente_atualizado">Cliente atualizado</option><option value="teste">Teste</option><option value="teste_pendente">Teste pendente</option><option value="configuracao">Configuração</option><option value="conexao">Conexão</option><option value="revisao">Revisão</option></select></label>
++          <label>Tipo de evento<select name="event_type"><option value="">Todos</option><option value="native_print_spooled">Impressão concluída</option><option value="native_print_needs_review">Falha na impressão</option><option value="coupon_prepared">Cupom preparado</option><option value="order_linked">Pedido/cliente vinculado</option><option value="coupon_print_authorized">Impressão autorizada</option><option value="coupon_reprinted">Reimpressão</option><option value="print_dialog_closed">Janela de impressão fechada</option><option value="customer_updated">Cliente atualizado</option><option value="teste_impressao_solicitado">Teste solicitado</option><option value="teste_impressao_resultado">Resultado de teste</option><option value="printer_designated">Impressora designada</option><option value="printer_reassigned">Impressora reatribuída</option><option value="printer_claimed">Coletor assumiu</option><option value="printer_released">Coletor liberou</option></select></label>
++          <label>Pedido<input name="order_number" inputmode="numeric" placeholder="Ex.: 89965" maxlength="20"></label>
++        </div>
++      </form>
++      <div class="pa-actions"><button type="button" data-log-generate>Gerar logs</button><button type="button" data-log-download="csv">Baixar CSV</button><button type="button" data-log-download="txt">Baixar TXT</button><button type="button" data-log-download="json">Baixar JSON</button></div>
++      <p class="pa-status" data-log-summary role="status">Clique em “Gerar logs” para consultar.</p>
++      <div class="log-cards" data-log-cards></div>
++      <div data-log-table></div>
++      <section class="collector-intake" data-log-config>
++        <h3>Limpeza dos logs de impressão</h3>
++        <p class="pa-note">A limpeza automática apaga logs com mais tempo que o prazo escolhido e é executada pelo serviço do painel. A limpeza manual é imediata e não pode ser desfeita.</p>
++        <form data-log-retention>
++          <div class="pa-grid"><label>Limpeza automática<select name="retention_days"><option value="7">Apagar após 7 dias</option><option value="15">Apagar após 15 dias</option><option value="30">Apagar após 30 dias</option><option value="60">Apagar após 60 dias</option><option value="90">Apagar após 90 dias</option><option value="180">Apagar após 180 dias</option><option value="365">Apagar após 365 dias</option><option value="">Não limpar automaticamente</option></select></label></div>
++          <div class="pa-actions"><button type="submit">Salvar limpeza automática</button></div>
++        </form>
++        <div class="pa-grid"><label>Limpar logs<select data-log-clear-scope><option value="all">Todos os logs de impressão</option><option value="7">Logs com mais de 7 dias</option><option value="30">Logs com mais de 30 dias</option><option value="90">Logs com mais de 90 dias</option><option value="180">Logs com mais de 180 dias</option><option value="365">Logs com mais de 365 dias</option></select></label></div>
++        <div class="pa-actions"><button type="button" data-log-clear>Limpar logs de impressão</button></div>
++        <p role="status" data-log-feedback></p>
++      </section>
++    </section>
+     <section class="pa-pane" role="tabpanel" data-pane="storage" hidden><h3>Armazenamento e retenção automática</h3>
+       <div class="pa-status" data-storage role="status">Carregando medidas do banco…</div>
+       <form data-retention-settings><div class="pa-grid"><label>Apagar dados da fila após<select name="retention_days"><option value="30">30 dias</option><option value="90">90 dias</option><option value="180">180 dias</option><option value="365">365 dias</option><option value="">Manter sem limpeza automática</option></select></label></div>
+@@ -415,7 +453,10 @@
+   if(!queueOnly)selectPane(initialPane==='whatsapp'?'printer':initialPane);
+   dialog.querySelector('.pa-tabs').addEventListener('click',event=>{
+     const tab=event.target.closest('[data-pane-target]');
+-    if(tab)selectPane(tab.dataset.paneTarget);
++    if(tab){
++      selectPane(tab.dataset.paneTarget);
++      if(tab.dataset.paneTarget==='logs' && !queueOnly) loadPrintLogs().catch(error=>{ logSummary.textContent=error.message; });
++    }
+   });
+   const fmtBytes = value => { let n=Number(value||0),unit='B'; for(const next of ['KB','MB','GB','TB']){if(n<1024)break;n/=1024;unit=next;} return `${n.toLocaleString('pt-BR',{maximumFractionDigits:1})} ${unit}`; };
+   async function canManagePrinter() {
+@@ -431,6 +472,120 @@
+   }
+   if(!queueOnly)loadStorage();
+ 
++  const logFiltersForm = dialog.querySelector('[data-log-filters]');
++  const logRetentionForm = dialog.querySelector('[data-log-retention]');
++  const logSummary = dialog.querySelector('[data-log-summary]');
++  const logCards = dialog.querySelector('[data-log-cards]');
++  const logTable = dialog.querySelector('[data-log-table]');
++  const logFeedback = dialog.querySelector('[data-log-feedback]');
++  function logSafe(value){
++    return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
++  }
++  function logQueryParams(){
++    const params = new URLSearchParams();
++    const days = logFiltersForm.elements.days.value;
++    if (days) params.set('days', days);
++    if (logFiltersForm.elements.status.value) params.set('status', logFiltersForm.elements.status.value);
++    if (logFiltersForm.elements.event_type.value) params.set('event_type', logFiltersForm.elements.event_type.value);
++    const order = String(logFiltersForm.elements.order_number.value || '').trim().replace(/\D/g,'');
++    if (order) params.set('order_number', order);
++    return params;
++  }
++  function renderLogSummary(data){
++    const s = data.summary || {};
++    logSummary.textContent = `Gerado em ${data.generated_at} · ${s.total ?? 0} registro(s) · ${s.impressoes_concluidas ?? 0} impressão(ões) concluída(s) · ${s.falhas ?? 0} falha(s) · ${s.reimpressoes ?? 0} reimpressão(ões) · ${s.total_vias ?? 0} via(s)`;
++    logCards.innerHTML = `
++      <div class="log-card"><small>Registros</small><strong>${logSafe(s.total ?? 0)}</strong></div>
++      <div class="log-card"><small>Impressões concluídas</small><strong class="log-ok">${logSafe(s.impressoes_concluidas ?? 0)}</strong></div>
++      <div class="log-card"><small>Falhas</small><strong class="${(s.falhas||0)?'log-fail':''}">${logSafe(s.falhas ?? 0)}</strong></div>
++      <div class="log-card"><small>Reimpressões</small><strong>${logSafe(s.reimpressoes ?? 0)}</strong></div>
++      <div class="log-card"><small>Clientes encontrados</small><strong>${logSafe(s.clientes_encontrados ?? 0)}</strong></div>
++      <div class="log-card"><small>Operadores atualizaram</small><strong>${logSafe(s.operadores_atualizaram ?? 0)}</strong></div>
++      <div class="log-card"><small>Total de vias</small><strong>${logSafe(s.total_vias ?? 0)}</strong></div>`;
++  }
++  function renderLogTable(entries){
++    if (!entries.length) {
++      logTable.innerHTML = '<p class="pa-note">Nenhum log encontrado para os filtros selecionados.</p>';
++      return;
++    }
++    logTable.innerHTML = '<div class="log-table-wrap"><table class="log-table"><thead><tr>'
++      + '<th>Data</th><th>Hora</th><th>Evento</th><th>Situação</th><th>Pedido</th><th>Cliente</th><th>Cliente encontrado (S/N)</th><th>Operador</th><th>Operador atualizou (S/N)</th><th>Impressão concluída (S/N)</th><th>Vias</th><th>Impressora</th><th>Porta</th><th>Tipo</th><th>Estação</th><th>Job</th><th>Detalhes</th>'
++      + '</tr></thead><tbody>' + entries.map(e => {
++        const details = JSON.stringify(e.detalhes || {});
++        const shortDetails = details.length > 500 ? details.slice(0,500) + '…' : details;
++        return `<tr><td>${logSafe(e.data || '')}</td><td>${logSafe(e.hora || '')}</td><td>${logSafe(e.evento || '')}</td><td>${logSafe(e.status || '')}</td><td>${logSafe(e.pedido ?? '')}</td><td>${logSafe(e.cliente || '')}</td><td>${logSafe(e.cliente_encontrado_sn || '')}</td><td>${logSafe(e.operador || '')}</td><td>${logSafe(e.operador_atualizou_sn || '')}</td><td class="${e.impressao_concluida?'log-ok':'log-fail'}">${logSafe(e.impressao_concluida_sn || '')}</td><td>${logSafe(e.vias ?? '')}</td><td>${logSafe(e.impressora || '')}</td><td>${logSafe(e.porta || '')}</td><td>${logSafe(e.tipo_impressora || '')}</td><td>${logSafe(e.estacao || '')}</td><td>${logSafe(e.job_id ?? '')}</td><td class="wrap">${logSafe(shortDetails)}</td></tr>`;
++      }).join('') + '</tbody></table></div>';
++  }
++  async function loadPrintLogs(showFeedback = false){
++    if (showFeedback) logSummary.textContent = 'Gerando logs…';
++    const q = logQueryParams();
++    q.set('limit', '300');
++    const data = await printAgentApi('print-logs?' + q.toString());
++    renderLogSummary(data);
++    renderLogTable(data.entries || []);
++    return data;
++  }
++  async function downloadPrintLogs(format){
++    const q = logQueryParams();
++    q.set('limit', '5000');
++    q.set('format', format);
++    const csrf = document.cookie.split(';').map(item=>item.trim()).find(item=>item.startsWith('atual_panel_csrf='));
++    const headers = {'X-Printer-Device':printAgentDeviceId()};
++    if (csrf) headers['X-CSRF-Token'] = decodeURIComponent(csrf.split('=').slice(1).join('='));
++    const response = await fetch('/api/print-agent/print-logs?' + q.toString(), {headers});
++    if (!response.ok) {
++      let detail = 'Falha ao gerar o arquivo de logs';
++      try { detail = (await response.json()).detail || detail; } catch (_) {}
++      throw new Error(detail);
++    }
++    const blob = await response.blob();
++    const stamp = new Date().toISOString().slice(0,19).replace(/[-:T]/g,'');
++    const ext = format === 'csv' ? 'csv' : format === 'txt' ? 'txt' : 'json';
++    const a = document.createElement('a');
++    a.href = URL.createObjectURL(blob);
++    a.download = 'logs_impressao_' + stamp + '.' + ext;
++    document.body.append(a); a.click(); a.remove();
++    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
++    logSummary.textContent = 'Arquivo ' + a.download + ' gerado com ' + format.toUpperCase() + '.';
++  }
++  async function loadLogSettings(){
++    try {
++      const data = await printAgentApi('print-logs/settings');
++      const value = data.retention_days == null ? '' : String(data.retention_days);
++      logRetentionForm.elements.retention_days.value = value;
++    } catch (error) { logFeedback.textContent = error.message; }
++  }
++  if (!queueOnly) {
++    dialog.querySelector('[data-log-generate]').onclick = () => loadPrintLogs(true).catch(error => { logSummary.textContent = error.message; });
++    dialog.querySelectorAll('[data-log-download]').forEach(button => {
++      button.onclick = () => downloadPrintLogs(button.dataset.logDownload).catch(error => { logSummary.textContent = error.message; });
++    });
++    logRetentionForm.onsubmit = async event => {
++      event.preventDefault();
++      try {
++        const raw = logRetentionForm.elements.retention_days.value;
++        const saved = await printAgentApi('print-logs/settings','PUT',{retention_days: raw ? Number(raw) : null});
++        logRetentionForm.elements.retention_days.value = saved.retention_days == null ? '' : String(saved.retention_days);
++        logFeedback.textContent = saved.retention_days == null
++          ? 'Limpeza automática desativada.'
++          : 'Limpeza automática salva: apagar logs com mais de ' + saved.retention_days + ' dias.';
++      } catch (error) { logFeedback.textContent = error.message; }
++    };
++    dialog.querySelector('[data-log-clear]').onclick = async () => {
++      const scope = dialog.querySelector('[data-log-clear-scope]').value;
++      const text = scope === 'all' ? 'todos os logs de impressão' : 'os logs de impressão com mais de ' + scope + ' dias';
++      if (!confirm('Limpar ' + text + '? Esta ação não pode ser desfeita.')) return;
++      try {
++        const body = scope === 'all' ? {clear_all:true} : {older_than_days:Number(scope)};
++        const result = await printAgentApi('print-logs/clear','POST',body);
++        logFeedback.textContent = 'Limpeza concluída: ' + result.deleted + ' log(s) removido(s).';
++        await loadPrintLogs();
++      } catch (error) { logFeedback.textContent = error.message; }
++    };
++    const origSelectPane = selectPane;
++    window.__printAgentSelectPane = origSelectPane;
++  }
++
+   function showOrders(orders) {
+     const canCreateOrders = printAgentCanCreateOrders();
+     matches.innerHTML = orders.length ? (canCreateOrders ? '<h3>Qual é o pedido e a origem da venda?</h3>' : '<h3>Pedidos encontrados · somente consulta</h3>') + orders.map(order => {
+@@ -515,7 +670,7 @@
+             <button type="button" data-text-order="${row.id}" data-origin="presencial">Registrar pago · Balcão</button><button type="button" data-text-order="${row.id}" data-origin="">Registrar sem preencher origem</button>
+             <button type="button" data-text-order="${row.id}" data-origin="whatsapp">Registrar pago · Online</button>` : ''}
+         </div>
+-        ${(row.history||[]).length?`<details><summary>Histórico do recebedor</summary><ol>${row.history.map(item=>`<li>${esc(({order_linked:'Pedido vinculado',coupon_prepared:'Cupom preparado',coupon_reprinted:'Cupom reimpresso',print_dialog_closed:'Janela de impressão fechada',message_content_redacted:'Texto da mensagem removido por retenção'}[item.event_type]||item.event_type))}${item.details?.sale_origin?` · ${item.details.sale_origin==='whatsapp'?'Venda WhatsApp':'Venda presencial'}`:''} · ${esc(item.actor)} · ${esc(new Date(item.created_at).toLocaleString('pt-BR'))}${item.copies?` · ${esc(item.copies)} via(s)`:''}</li>`).join('')}</ol></details>`:''}</article>`
++        ${(row.history||[]).length?`<details><summary>Histórico do recebedor</summary><ol>${row.history.map(item=>`<li>${esc(({order_linked:'Pedido vinculado',coupon_prepared:'Cupom preparado',coupon_reprinted:'Cupom reimpresso',print_dialog_closed:'Janela de impressão fechada',customer_updated:'Cliente atualizado pelo operador',message_content_redacted:'Texto da mensagem removido por retenção'}[item.event_type]||item.event_type))}${item.details?.sale_origin?` · ${item.details.sale_origin==='whatsapp'?'Venda WhatsApp':'Venda presencial'}`:''} · ${esc(item.actor)} · ${esc(new Date(item.created_at).toLocaleString('pt-BR'))}${item.copies?` · ${esc(item.copies)} via(s)`:''}</li>`).join('')}</ol></details>`:''}</article>`
+     }).join('') : `<p>${queueFilter==='orders'?'Nenhum pedido ou cupom na fila.':queueFilter==='pending'?'Nenhuma mensagem em conferência.':'Nenhum item na fila.'}</p>`;
+   }
+   try {
+@@ -528,6 +683,9 @@
+         retentionForm.elements.retention_days.value = settings.retention_days == null ? '' : String(settings.retention_days);
+         settingsState = {revision:settings.revision,copies:settings.copies,senders:settings.senders,include_bot_numbers:settings.include_bot_numbers,retention_days:settings.retention_days};
+       } catch (_) {}
++      loadLogSettings().catch(()=>{});
++    } else if(!queueOnly) {
++      dialog.querySelector('[data-log-config]').hidden = true;
+     }
+     syncQueueFilterUi();
+     await listQueue();
+--- a/static/print-agent-windows.ps1
++++ b/static/print-agent-windows.ps1
+@@ -13,7 +13,7 @@
+ $ErrorActionPreference = 'Stop'
+ [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+ 
+-$script:AgentVersion = '20261231.15'
++$script:AgentVersion = '20270101.1'
+ $script:ScriptPath = $PSCommandPath
+ if (-not $script:ScriptPath) { $script:ScriptPath = $MyInvocation.MyCommand.Path }
+ if (-not $script:ScriptPath) { $script:ScriptPath = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Definition) 'agente.ps1' }
+@@ -1053,18 +1053,42 @@
+           $orderNumber = ''
+           try { if ($job.order) { $orderNumber = [string]$job.order.order_number } } catch { }
+           LogLine ('Cupom recebido queue_id=' + $queueId + ' pedido=' + $orderNumber)
++          $printStarted = Get-Date
++          $target = $null
+           try {
+             $bytes = BuildCouponBytes $job
+             $candidates = @(GetPrintCandidates $selection $printers)
+             $target = Invoke-PrintIsolated ([byte[]]$bytes) $candidates
+-            $result = ApiCall 'POST' '/api/print-agent/native/result' @{ job_id = $queueId; accepted = $true }
+-            SetDiagnostic ('OK: cupom ' + $orderNumber + ' impresso em ' + [string]$target.kind + ' ' + [string]$target.name + ' ' + [string]$target.port)
++            $elapsedMs = [int]((Get-Date) - $printStarted).TotalMilliseconds
++            $okDetail = 'OK: cupom ' + $orderNumber + ' impresso em ' + [string]$target.kind + ' ' + [string]$target.name + ' ' + [string]$target.port
++            $resultBody = @{
++              job_id = $queueId; accepted = $true; station = $station; agent_version = $script:AgentVersion
++              printer_name = [string]$target.name; printer_port = [string]$target.port
++              printer_kind = [string]$target.kind; printer_host = [string]$target.port
++              mode = [string]$target.kind; elapsed_ms = $elapsedMs; detail = $okDetail
++              order_number = $orderNumber
++            }
++            $result = ApiCall 'POST' '/api/print-agent/native/result' $resultBody
++            SetDiagnostic $okDetail
+           } catch {
+             $err = [string]$_.Exception.Message
+-            SetDiagnostic ('ERRO impressao queue_id=' + $queueId + ': ' + $err)
++            $elapsedMs = [int]((Get-Date) - $printStarted).TotalMilliseconds
++            $failDetail = 'ERRO impressao queue_id=' + $queueId + ': ' + $err
++            SetDiagnostic $failDetail
+             try { $script:LastEnvironment = GetEnvironmentReport } catch { }
+             try {
+-              ApiCall 'POST' '/api/print-agent/native/result' @{ job_id = $queueId; accepted = $false } | Out-Null
++              $failBody = @{
++                job_id = $queueId; accepted = $false; station = $station; agent_version = $script:AgentVersion
++                elapsed_ms = $elapsedMs; detail = $failDetail; order_number = $orderNumber
++              }
++              if ($target) {
++                $failBody.printer_name = [string]$target.name
++                $failBody.printer_port = [string]$target.port
++                $failBody.printer_kind = [string]$target.kind
++                $failBody.printer_host = [string]$target.port
++                $failBody.mode = [string]$target.kind
++              }
++              ApiCall 'POST' '/api/print-agent/native/result' $failBody | Out-Null
+             } catch {
+               LogLine ('ERRO ao confirmar falha queue_id=' + $queueId + ': ' + $_.Exception.Message)
+             }
+--- a/static/index.html
++++ b/static/index.html
+@@ -466,6 +466,6 @@
+ <link rel="stylesheet" href="/static/fiori-launchpad-automatico.css?rev=fiori-automatico-20270101-v15">
+ <link rel="stylesheet" href="/static/settings-organize.css?rev=settings-organize-20270101-v2">
+ <script src="/static/lookup-controls.js?rev=20261206-colunas-v2"></script>
+-  <script src="/static/print-agent.js?rev=assistente-coleta-toggle-20270101"></script>
++  <script src="/static/print-agent.js?rev=logs-impressao-20270101"></script>
+ </body>
+ </html>

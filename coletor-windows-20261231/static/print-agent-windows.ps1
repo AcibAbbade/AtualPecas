@@ -13,7 +13,7 @@ if ($ResultFile) { try { [IO.File]::WriteAllText($ResultFile, 'INICIADO') } catc
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$script:AgentVersion = '20261231.15'
+$script:AgentVersion = '20270101.1'
 $script:ScriptPath = $PSCommandPath
 if (-not $script:ScriptPath) { $script:ScriptPath = $MyInvocation.MyCommand.Path }
 if (-not $script:ScriptPath) { $script:ScriptPath = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Definition) 'agente.ps1' }
@@ -1053,18 +1053,42 @@ while ($true) {
           $orderNumber = ''
           try { if ($job.order) { $orderNumber = [string]$job.order.order_number } } catch { }
           LogLine ('Cupom recebido queue_id=' + $queueId + ' pedido=' + $orderNumber)
+          $printStarted = Get-Date
+          $target = $null
           try {
             $bytes = BuildCouponBytes $job
             $candidates = @(GetPrintCandidates $selection $printers)
             $target = Invoke-PrintIsolated ([byte[]]$bytes) $candidates
-            $result = ApiCall 'POST' '/api/print-agent/native/result' @{ job_id = $queueId; accepted = $true }
-            SetDiagnostic ('OK: cupom ' + $orderNumber + ' impresso em ' + [string]$target.kind + ' ' + [string]$target.name + ' ' + [string]$target.port)
+            $elapsedMs = [int]((Get-Date) - $printStarted).TotalMilliseconds
+            $okDetail = 'OK: cupom ' + $orderNumber + ' impresso em ' + [string]$target.kind + ' ' + [string]$target.name + ' ' + [string]$target.port
+            $resultBody = @{
+              job_id = $queueId; accepted = $true; station = $station; agent_version = $script:AgentVersion
+              printer_name = [string]$target.name; printer_port = [string]$target.port
+              printer_kind = [string]$target.kind; printer_host = [string]$target.port
+              mode = [string]$target.kind; elapsed_ms = $elapsedMs; detail = $okDetail
+              order_number = $orderNumber
+            }
+            $result = ApiCall 'POST' '/api/print-agent/native/result' $resultBody
+            SetDiagnostic $okDetail
           } catch {
             $err = [string]$_.Exception.Message
-            SetDiagnostic ('ERRO impressao queue_id=' + $queueId + ': ' + $err)
+            $elapsedMs = [int]((Get-Date) - $printStarted).TotalMilliseconds
+            $failDetail = 'ERRO impressao queue_id=' + $queueId + ': ' + $err
+            SetDiagnostic $failDetail
             try { $script:LastEnvironment = GetEnvironmentReport } catch { }
             try {
-              ApiCall 'POST' '/api/print-agent/native/result' @{ job_id = $queueId; accepted = $false } | Out-Null
+              $failBody = @{
+                job_id = $queueId; accepted = $false; station = $station; agent_version = $script:AgentVersion
+                elapsed_ms = $elapsedMs; detail = $failDetail; order_number = $orderNumber
+              }
+              if ($target) {
+                $failBody.printer_name = [string]$target.name
+                $failBody.printer_port = [string]$target.port
+                $failBody.printer_kind = [string]$target.kind
+                $failBody.printer_host = [string]$target.port
+                $failBody.mode = [string]$target.kind
+              }
+              ApiCall 'POST' '/api/print-agent/native/result' $failBody | Out-Null
             } catch {
               LogLine ('ERRO ao confirmar falha queue_id=' + $queueId + ': ' + $_.Exception.Message)
             }
