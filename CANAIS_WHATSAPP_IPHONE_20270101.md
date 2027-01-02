@@ -81,3 +81,15 @@
 - O cartão do WhatsApp 4 agora exibe a etiqueta **“Coletor”** (mantendo “Agente de impressão” como nome) e o subtítulo passou para “Contagens reais de 4 canais (WhatsApp 1 a 3 + Coletor)”.
 - Verificado no navegador: tags “WhatsApp 1”, “WhatsApp 2”, “WhatsApp 3” e “Coletor”.
 - Patch: `canais_whatsapp_coletor_20270101.patch`; backup `/home/backups/atualpecas/canais-renomear-coletor-20270101/`.
+
+## Revisão 11 — número conectado e custo estimado por número (01/01/2027)
+
+- Ao lado de “WhatsApp 1/2/3” e “Coletor” agora aparece o número conectado real da sessão: `+55 (12) 97812-4606`, `+55 (12) 99106-6800`, `+55 (12) 98188-7311` e `+55 (12) 99135-0730` (obtidos do `me` do WAHA/GOWS e do receptor configurado).
+- Abaixo de “TOTAL DE MENSAGENS” foi exibido **CUSTO ESTIMADO*** por número, considerando `R$ 0,08 por mensagem enviada` (referência WhatsApp Business API; a recebida não é cobrada):
+  - WhatsApp 1: R$ 3.213,84 (40.173 enviadas)
+  - WhatsApp 2: R$ 3.416,88 (42.711 enviadas)
+  - WhatsApp 3: R$ 2.089,68 (26.121 enviadas)
+  - Coletor: R$ 0,32 (4 mensagens enviadas no outbox do assistente)
+- A tarifa estimada aparece no subtítulo: “custo estimado R$ 0,08/msg enviada”; tooltip no campo detalha que tarifas variam por categoria/país.
+- Verificado no navegador: números e custos visíveis nos 4 cartões, sem corte/rolagem (`scrollHeight == clientHeight`).
+- Patch: `coletor-windows-20261231/canais_whatsapp_numero_custo_20270101.patch`; backup `/home/backups/atualpecas/canais-numero-custo-20270101/`.
