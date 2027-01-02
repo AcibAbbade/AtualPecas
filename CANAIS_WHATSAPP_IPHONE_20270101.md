@@ -184,3 +184,10 @@
 - O campo de seleção foi reduzido de ~205px para **152px (9,5rem)** e padronizado com o seletor de Período e os botões: altura **30px**, fonte **0,68rem (10,88px) em negrito**, cor azul Fiori `#0b5c8f`, borda `#b8cfe0`, raio 4px e mesmo padding.
 - Verificado no navegador: todos os comandos continuam na mesma linha, sem rolagem (`scrollHeight == clientHeight`).
 - Patch: `coletor-windows-20261231/canais_whatsapp_selecione_campo_padronizado_20270101.patch`; backup `/home/backups/atualpecas/canais-selecione-campo-padronizado-20270101/`.
+
+## Revisão 22 — espaço de uma linha e textos centralizados (01/01/2027)
+
+- A linha de resumo (total dos 4 canais + valor estimado da API Oficial) e a explicação do cálculo ficaram em colunas empilhadas, **centralizadas** (`text-align: center`).
+- Adicionado **espaço equivalente a uma linha** (`gap: 1.3em`) entre os dois textos.
+- Verificado no navegador: `flex-direction: column`, `align-items: center`, `gap: 13,7px`, sem rolagem/cortes.
+- Patch: `coletor-windows-20261231/canais_whatsapp_mensagem_espaco_centralizada_20270101.patch`; backup `/home/backups/atualpecas/canais-mensagem-espaco-centralizada-20270101/`.
