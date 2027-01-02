@@ -146,3 +146,15 @@
 - As abas internas duplicadas do iframe foram ocultadas no modo embutido; seletor compactado (8rem) para caber tudo na mesma linha sem quebra e sem corte de texto.
 - Verificado no navegador: seletor e botões em `y=152/156`, alternância para “Auditoria de fallbacks” funcionando; títulos removidos; layout sem rolagem.
 - Patch: `coletor-windows-20261231/canais_whatsapp_cabecalho_botoes_linha_20270101.patch`; backup `/home/backups/atualpecas/canais-cabecalho-botoes-linha-20270101/`.
+
+## Revisão 18 — período selecionável, Custos API Oficial, balões e comandos (01/01/2027)
+
+- **Caixa suspensa “Período”** adicionada na tela: **7 dias, 30 dias, 90 dias, 6 meses, 1 ano**. A escolha recalcula o **TOTAL DE MENSAGENS** e os **CUSTOS API OFICIAL** de cada canal (os balões internos continuam mostrando somente hoje).
+- **Cálculo dos Custos API Oficial:** mensagens de serviço (respostas da empresa em até 24h após conversa iniciada pelo cliente) agregadas por mês; cada mês tem franquia de 1.000 mensagens grátis por número; acima disso, R$ 0,035 por mensagem. Mensagens do cliente são gratuitas.
+  - Exemplos (30 dias): WhatsApp 1 **R$ 719,39** (total 57.883), WhatsApp 2 **R$ 359,73** (31.263), WhatsApp 3 **R$ 305,94** (27.347), Coletor **R$ 0,00** (70).
+  - 7 dias: total 9.419 e custo R$ 76,93 no WhatsApp 1 (franquia de dezembro + janeiro considerada por mês).
+- **Rótulo alterado:** “CUSTO ESTIMADO*” → **“CUSTOS API OFICIAL”** (subtítulo e tooltip atualizados).
+- **Balões redesenhados:** cartões arredondados com sombra, borda/realce azul para “Recebidas” e verde para “Mensagens”, números maiores e etiqueta “HOJE” destacada.
+- **Comandos ajustados:** botões “Desligar” (vermelho), “Conectar” (neutro) e “Conectar QR” (sem quebra de texto), “Configurações” em largura total; seletor de período em pílula; linha “TOTAL DE MENSAGENS · período” sem quebra.
+- Verificado no navegador: troca 30 → 7 dias recalcula totais/custos; sem cortes/rolagem (`scrollHeight == clientHeight`); health `200 {"status":"ok","sessions":4}`.
+- Patch: `coletor-windows-20261231/canais_whatsapp_periodo_custos_api_20270101.patch`; backup `/home/backups/atualpecas/canais-periodo-custos-20270101/`.

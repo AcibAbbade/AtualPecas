@@ -1,0 +1,285 @@
+--- a/whatsapp_canais_ui.py
++++ b/whatsapp_canais_ui.py
+@@ -15,6 +15,7 @@
+ 
+ WHATSAPP_SERVICE_RATE_BRL = Decimal("0.035")  # tarifa Brasil por mensagem de serviço (out/2026+)
+ WHATSAPP_SERVICE_FREE_MONTH = 1000  # mensagens de serviço grátis por mês por número
++PERIODOS = {7: "7 dias", 30: "30 dias", 90: "90 dias", 180: "6 meses", 365: "1 ano"}
+ 
+ SESSOES = [
+     (1, "atual", "Atual Peças Eduarda"),
+@@ -91,13 +92,28 @@
+     return result
+ 
+ 
++def _custos_servico(mensais):
++    """Calcula serviço, franquias mensais de 1.000 grátis e custo API oficial (R$ 0,035/msg)."""
++    servicos = [max(0, int(n or 0)) for n in mensais]
++    total = sum(servicos)
++    gratuitas = sum(min(n, WHATSAPP_SERVICE_FREE_MONTH) for n in servicos)
++    cobradas = sum(max(0, n - WHATSAPP_SERVICE_FREE_MONTH) for n in servicos)
++    custo = (Decimal(cobradas) * WHATSAPP_SERVICE_RATE_BRL).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
++    return total, gratuitas, cobradas, custo
++
++
+ @router.get("/api/whatsapp-canais/metrics")
+-def metricas():
++def metricas(dias: int = 30):
+     from .print_agent import receiver_connection, receiver_number
+ 
++    dias = int(dias)
++    if dias not in PERIODOS:
++        raise HTTPException(status_code=422, detail="Período inválido")
++    periodo_label = PERIODOS[dias]
+     tz = ZoneInfo("America/Sao_Paulo")
+     hoje = datetime.now(tz).date()
+     inicio_mes = hoje.replace(day=1)
++    sessoes_atend = [sessao for slot, sessao, _nome in SESSOES if slot < 4]
+     with _db() as conn:
+         with conn.cursor(row_factory=dict_row) as cur:
+             cur.execute("""
+@@ -108,25 +124,37 @@
+                 WHERE m.occurred_at >= (%s::date::timestamp AT TIME ZONE 'America/Sao_Paulo')
+             """, (inicio_mes.isoformat(),))
+             linhas = cur.fetchall()
++            cur.execute("""SELECT a.session,
++                  count(*)::int AS total_periodo,
++                  count(DISTINCT m.attendance_id) FILTER (WHERE m.direction='IN')::int AS conversas_cliente_periodo
++                FROM ops.attendance_messages m
++                JOIN ops.attendances a ON a.id = m.attendance_id
++                WHERE a.session = ANY(%s) AND m.occurred_at >= now() - (%s * interval '1 day')
++                GROUP BY a.session""", (sessoes_atend, dias))
++            totais_sessao = {row["session"]: row for row in cur.fetchall()}
+             cur.execute("""WITH msgs AS (
+                   SELECT a.session, m.attendance_id, m.direction, m.occurred_at,
++                    to_char(date_trunc('month', m.occurred_at AT TIME ZONE 'America/Sao_Paulo'), 'YYYY-MM') AS mes,
+                     max(m.occurred_at) FILTER (WHERE m.direction='IN') OVER (
+                       PARTITION BY m.attendance_id ORDER BY m.occurred_at, m.id
+                       ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS ultimo_cliente
+                   FROM ops.attendance_messages m
+                   JOIN ops.attendances a ON a.id = m.attendance_id
+-                  WHERE a.session = ANY(%s) AND m.occurred_at >= now() - interval '31 days'
++                  WHERE a.session = ANY(%s) AND m.occurred_at >= now() - ((%s + 1) * interval '1 day')
+                 )
+-                SELECT session,
+-                  count(*) FILTER (WHERE occurred_at >= now() - interval '30 days')::int AS total_30d,
+-                  count(*) FILTER (WHERE occurred_at >= now() - interval '30 days' AND direction='OUT'
+-                    AND ultimo_cliente IS NOT NULL AND occurred_at <= ultimo_cliente + interval '24 hours')::int AS servico_30d,
+-                  count(DISTINCT attendance_id) FILTER (WHERE occurred_at >= now() - interval '30 days' AND direction='IN')::int AS conversas_cliente_30d
+-                FROM msgs GROUP BY session""", ([sessao for slot, sessao, _nome in SESSOES if slot < 4],))
+-            totais_sessao = {row["session"]: row for row in cur.fetchall()}
+-            cur.execute("""SELECT count(*)::int AS n FROM wa4_assistant_outbox
+-                WHERE status='sent' AND coalesce(sent_at,created_at) >= now() - interval '30 days'""")
+-            wa4_sent = int(cur.fetchone()["n"] or 0)
++                SELECT session, mes,
++                  count(*) FILTER (WHERE occurred_at >= now() - (%s * interval '1 day') AND direction='OUT'
++                    AND ultimo_cliente IS NOT NULL AND occurred_at <= ultimo_cliente + interval '24 hours')::int AS servico
++                FROM msgs GROUP BY session, mes""", (sessoes_atend, dias, dias))
++            servico_mensal = {}
++            for row in cur.fetchall():
++                servico_mensal.setdefault(row["session"], []).append(int(row["servico"] or 0))
++            cur.execute("""SELECT to_char(date_trunc('month', coalesce(sent_at,created_at) AT TIME ZONE 'America/Sao_Paulo'), 'YYYY-MM') AS mes,
++                  count(*)::int AS n
++                FROM wa4_assistant_outbox
++                WHERE status='sent' AND coalesce(sent_at,created_at) >= now() - (%s * interval '1 day')
++                GROUP BY mes""", (dias,))
++            outbox_mensal = [int(row["n"] or 0) for row in cur.fetchall()]
+             cur.execute("""WITH inicio AS (
+                   SELECT (date_trunc('day', now() AT TIME ZONE 'America/Sao_Paulo')
+                           AT TIME ZONE 'America/Sao_Paulo') AS hoje
+@@ -140,8 +168,8 @@
+                 count(*) FILTER (WHERE message_id IS NOT NULL AND order_id IS NULL AND coalesce(message_occurred_at,created_at) >= (SELECT hoje FROM inicio))::int AS hoje_unlinked,
+                 count(*) FILTER (WHERE message_id IS NOT NULL AND order_id IS NOT NULL AND coalesce(message_occurred_at,created_at) >= (SELECT hoje FROM inicio))::int AS hoje_registered,
+                 count(*) FILTER (WHERE issued_at IS NOT NULL AND coalesce(message_occurred_at,created_at) >= (SELECT hoje FROM inicio))::int AS hoje_prepared,
+-                count(*) FILTER (WHERE message_id IS NOT NULL AND coalesce(message_occurred_at,created_at) >= now() - interval '30 days')::int AS total_30d
+-                FROM print_agent_queue""")
++                count(*) FILTER (WHERE message_id IS NOT NULL AND coalesce(message_occurred_at,created_at) >= now() - (%s * interval '1 day'))::int AS total_periodo
++                FROM print_agent_queue""", (dias,))
+             print_queue = cur.fetchone()
+             receiver = receiver_number(cur)
+ 
+@@ -153,14 +181,6 @@
+     for slot, sessao, nome in SESSOES:
+         linhas_canal = [r for r in linhas if r["session"] == sessao]
+         hoje_linhas = [r for r in linhas_canal if r["occurred_at"].astimezone(tz).date() == hoje]
+-        recebidas_mes = sum(1 for r in linhas_canal if r["direction"] == "IN")
+-        respostas_mes = sum(1 for r in linhas_canal if r["message_kind"] == "BOT_RESPONSE")
+-        fallbacks_mes = sum(1 for r in linhas_canal if r["message_kind"] == "FALLBACK_HUMAN")
+-        total_mes = len(linhas_canal)
+-        tudo = totais_sessao.get(sessao) or {}
+-        total_30d = int(tudo.get("total_30d") or 0)
+-        servico_30d = int(tudo.get("servico_30d") or 0)
+-        conversas_cliente_30d = int(tudo.get("conversas_cliente_30d") or 0)
+         recebidas_hoje = sum(1 for r in hoje_linhas if r["direction"] == "IN")
+         mensagens_hoje = sum(1 for r in hoje_linhas if r["message_kind"] == "BOT_RESPONSE")
+         total_hoje = len(hoje_linhas)
+@@ -178,9 +198,10 @@
+         if slot == 4:
+             conectado, status = receiver_connected, receiver_status
+             numero = _format_phone(receiver)
+-            servico_canal = wa4_sent
++            servico_mens = outbox_mensal
++            servico_canal, gratuitas, cobradas, custo = _custos_servico(servico_mens)
+             conversas_canal = 0
+-            total_canal = int(print_queue["total_30d"] or 0)
++            total_canal = int(print_queue["total_periodo"] or 0)
+             rec_hoje = int(print_queue["hoje_recebidas"] or 0)
+             msg_hoje = rec_hoje
+             tot_hoje = rec_hoje
+@@ -192,14 +213,14 @@
+             status = "Conectado" if conectado else "Aguardando conexão"
+         if slot != 4:
+             numero = _format_phone((info or {}).get("me")) if info else "—"
+-            servico_canal = servico_30d
+-            conversas_canal = conversas_cliente_30d
+-            total_canal = total_30d
++            servico_mens = servico_mensal.get(sessao, [])
++            servico_canal, gratuitas, cobradas, custo = _custos_servico(servico_mens)
++            tudo = totais_sessao.get(sessao) or {}
++            total_canal = int(tudo.get("total_periodo") or 0)
++            conversas_canal = int(tudo.get("conversas_cliente_periodo") or 0)
+             rec_hoje = recebidas_hoje
+             msg_hoje = mensagens_hoje
+             tot_hoje = total_hoje
+-        cobradas = max(0, servico_canal - WHATSAPP_SERVICE_FREE_MONTH)
+-        custo = (Decimal(cobradas) * WHATSAPP_SERVICE_RATE_BRL).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+         canais.append({
+             "slot": slot, "session": sessao, "nome": nome,
+             "conectado": conectado,
+@@ -208,13 +229,14 @@
+             "respostas": msg_hoje,
+             "fallbacks": 0,
+             "total": total_canal,
+-            "total_30d": total_canal,
++            "total_periodo": total_canal,
+             "total_hoje": tot_hoje,
+             "numero": numero,
+-            "servico_30d": servico_canal,
+-            "conversas_cliente_30d": conversas_canal,
++            "servico_periodo": servico_canal,
++            "conversas_cliente_periodo": conversas_canal,
++            "gratuitas_periodo": gratuitas,
++            "mensagens_cobradas_periodo": cobradas,
+             "franquia_gratuita": WHATSAPP_SERVICE_FREE_MONTH,
+-            "mensagens_cobradas_30d": cobradas,
+             "tarifa_servico": float(WHATSAPP_SERVICE_RATE_BRL),
+             "custo_estimado": float(custo),
+             "hoje_recebidas": rec_hoje,
+@@ -232,6 +254,7 @@
+ 
+     return {
+         "hoje": hoje.isoformat(), "mes": inicio_mes.isoformat(),
++        "periodo_dias": dias, "periodo_label": periodo_label,
+         "atualizado": datetime.now(tz).strftime("%d/%m/%Y %H:%M:%S"),
+         "canais": canais,
+         "totais": {
+@@ -242,7 +265,6 @@
+         },
+     }
+ 
+-
+ HTML = r"""<!doctype html><html lang="pt-br"><head><meta charset="utf-8">
+ <meta name="viewport" content="width=device-width, initial-scale=1"><title>Canais WhatsApp · Atual Peças</title>
+ <style>
+@@ -358,18 +380,28 @@
+ body.embedded .cost{display:flex;align-items:baseline;justify-content:space-between;gap:.4cqw;border-top:1px solid var(--line);padding-top:.45cqw}
+ body.embedded .cost small{font-size:.6cqw;line-height:1.1}
+ body.embedded .cost strong{font-size:1.02cqw;white-space:nowrap;font-variant-numeric:tabular-nums}
+-body.embedded .bubble{padding:.7cqw .95cqw;font-size:1.08cqw;line-height:1.2;border-radius:.8cqw;gap:.15cqw .4cqw;max-width:92%}
+-body.embedded .bubble small{font-size:.86cqw;line-height:1.25}
+-body.embedded .bubble .n,body.embedded .total strong{font-size:1.45cqw}
++body.embedded .bubble{padding:.85cqw 1.05cqw;font-size:1.02cqw;line-height:1.2;border-radius:1.15cqw;gap:.15cqw .5cqw;max-width:94%;border:1px solid #c9d6e0;background:linear-gradient(180deg,#ffffff,#f2f7fb);box-shadow:0 .22cqw .55cqw #12304b14}
++body.embedded .bubble b{font-size:1.06cqw;color:#23435a;letter-spacing:.02em}
++body.embedded .bubble small{font-size:.78cqw;line-height:1.1;color:#5d6b75;font-weight:700;text-transform:uppercase;letter-spacing:.05em}
++body.embedded .bubble .n{font-size:1.68cqw}
++body.embedded .total strong{font-size:1.4cqw;white-space:nowrap}
++body.embedded .bubble .n{color:#0b5c8f}
++body.embedded .bubble.resp{background:linear-gradient(180deg,#eaf7ec,#d6eed9);border-color:#a9d6ae;box-shadow:0 .22cqw .55cqw #1b5e2014}
++body.embedded .bubble.resp b,body.embedded .bubble.resp .n{color:#1b5e20}
++body.embedded .bubble::before,body.embedded .bubble::after{display:none!important}
+ body.embedded .total{padding-top:.5cqw;gap:.4cqw}
+-body.embedded .total small{font-size:.78cqw;line-height:1.15}
+-body.embedded .acoes{gap:.4cqw}
+-body.embedded .acoes button{font-size:.98cqw;padding:.6cqw .7cqw;min-height:2.6cqw;line-height:1.15;border-radius:.5cqw}
++body.embedded .total small{font-size:.64cqw;line-height:1.15;white-space:nowrap}
++body.embedded .acoes{gap:.45cqw}
++body.embedded .acoes button{font-size:.9cqw;font-weight:700;padding:.55cqw .6cqw;min-height:2.55cqw;line-height:1.15;border-radius:.6cqw;border:1px solid #b8c4cc;background:linear-gradient(#fff,#eef2f4);color:#243b4c;box-shadow:0 .12cqw .25cqw #00000012;white-space:nowrap}
++body.embedded .acoes button.des{color:#a52826;border-color:#e2bab9;background:linear-gradient(#fff,#fdf3f3)}
+ body.embedded .receiver-actions{gap:.4cqw;grid-template-columns:repeat(2,minmax(0,1fr))}
+-body.embedded .receiver-actions button{min-height:2.8cqw;font-size:.85cqw;padding:.4cqw .35cqw;line-height:1.1}
++body.embedded .receiver-actions button{min-height:2.5cqw;font-size:.8cqw;padding:.35cqw .25cqw;line-height:1.1}
+ body.embedded .receiver-pairing{font-size:.9cqw}
+ body.embedded .receiver-pairing img{max-width:9cqw;margin:.5cqw auto 0;padding:.3cqw}
+-body.embedded .atualizado{margin:.1rem .45rem .35rem;font-size:.68rem;color:#4b555c}
++.period-bar{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin:.1rem .45rem .25rem}
++.period-bar label{font-size:.68rem;font-weight:700;color:#4b555c}
++.period-bar select{font-family:inherit;font-size:.68rem;font-weight:700;color:#0b5c8f;background:#fff;border:1px solid #b8cfe0;border-radius:14px;padding:.12rem .55rem;min-height:1.6rem;cursor:pointer}
++body.embedded .period-bar .atualizado{margin:0;font-size:.62rem;color:#4b555c}
+ body.embedded .channel-tabs{display:none}
+ body.embedded .channel-tabs button{min-height:1.7rem;font-size:.68rem;padding:.15rem .9rem;border:1px solid #b8cfe0;border-radius:16px;background:#fff;color:#0b5c8f;box-shadow:none}
+ body.embedded .channel-tabs button[aria-pressed="true"]{background:#0070b8;color:#fff;border-color:#0070b8}
+@@ -398,7 +430,17 @@
+ @media(max-width:460px){.print-agent [data-settings]{grid-template-columns:minmax(0,1fr)}.print-agent [data-settings] .senders,.print-agent [data-settings] button[type=submit]{grid-column:1}.print-agent .acoes button{flex:1 1 100%}}
+ </style><link rel="stylesheet" href="static/panel-notice.css?rev=1"><script src="static/panel-notice.js?rev=1"></script></head><body><div id="toast" class="toast" hidden><span role="status" aria-live="polite"></span><button type="button">Fechar</button></div>
+ <header><h1>Configurações e informações do atendimento dos canais por WhatsApp</h1></header>
++<div class="period-bar">
++<label for="periodo-dias">Período</label>
++<select id="periodo-dias" aria-label="Período de cálculo" onchange="mudarPeriodo(this.value)">
++<option value="7">7 dias</option>
++<option value="30" selected>30 dias</option>
++<option value="90">90 dias</option>
++<option value="180">6 meses</option>
++<option value="365">1 ano</option>
++</select>
+ <p class="atualizado" id="atualizado">Consultando contagens reais…</p>
++</div>
+ <nav class="channel-tabs" aria-label="Funções do atendimento"><button type="button" data-channel-panel="channels" aria-pressed="true" onclick="switchChannelPanel('channels',this)">Canais e recebedor de pedidos</button><button type="button" data-channel-panel="fallbacks" aria-pressed="false" onclick="switchChannelPanel('fallbacks',this)">Auditoria de fallbacks</button></nav>
+ <section class="channel-panel" data-channel-panel="channels"><div class="wrap" id="phones"></div></section>
+ <section class="channel-panel fallback" data-channel-panel="fallbacks" hidden><h2>Auditoria de fallbacks <span class="fallback-tools"><button type="button" onclick="abrirGestaoFallbacks()">Gerir respostas do bot</button><button class="limpar" onclick="limparFallbacks()">Limpar</button></span></h2>
+@@ -474,30 +516,39 @@
+  }catch(error){receiverPairing.textContent=error.message;}
+  finally{receiverBusy=false;updateReceiverButtons();}
+ }
++let periodoAtual=30;
++let periodoLabel='30 dias';
++function mudarPeriodo(value){
++ const n=Number(value);
++ if([7,30,90,180,365].includes(n)){periodoAtual=n;carregar().catch(error=>showToast(error.message));}
++}
+ async function carregar(){
+- const r=await fetch('api/whatsapp-canais/metrics',{cache:'no-store'});
++ const r=await fetch('api/whatsapp-canais/metrics?dias='+periodoAtual,{cache:'no-store'});
+  if(!r.ok)throw new Error('Não foi possível consultar os canais WhatsApp.');
+  const d=await r.json();
++ periodoAtual=Number(d.periodo_dias||periodoAtual);
++ periodoLabel=String(d.periodo_label||periodoLabel);
++ const _sel=document.getElementById('periodo-dias'); if(_sel)_sel.value=String(periodoAtual);
+  document.getElementById('atualizado').textContent=
+-  '4 canais (WhatsApp 1 a 3 + Coletor) · 30 dias · custo est. serviço R$ 0,035/msg (1.000 grátis/mês) · '+d.atualizado;
++  '4 canais (WhatsApp 1 a 3 + Coletor) · '+periodoLabel+' · custos API Oficial (serviço R$ 0,035/msg; 1.000 grátis/mês) · '+d.atualizado;
+  document.getElementById('phones').innerHTML=d.canais.map((c,i)=>{
+   const cls=corpus[i]?.classe||'';
+   const baloes=c.slot===4
+-   ? '<div class="bubble"><b>Pedidos recebidos</b><span class="n">'+fmt(c.print_hoje_recebidas)+'</span><small>'+fmt(c.print_hoje_unlinked)+' sem vínculo · '+fmt(c.print_hoje_registered)+' vinculados · '+fmt(c.print_hoje_prepared)+' cupons preparados hoje</small></div>'
+-   : '<div class="bubble"><b>Recebidas</b><span class="n">'+fmt(c.hoje_recebidas)+'</span><small>hoje</small></div>'+
++   ? '<div class="bubble recv"><b>Pedidos recebidos</b><span class="n">'+fmt(c.print_hoje_recebidas)+'</span><small>'+fmt(c.print_hoje_unlinked)+' sem vínculo · '+fmt(c.print_hoje_registered)+' vinculados · '+fmt(c.print_hoje_prepared)+' cupons preparados hoje</small></div>'
++   : '<div class="bubble recv"><b>Recebidas</b><span class="n">'+fmt(c.hoje_recebidas)+'</span><small>hoje</small></div>'+
+      '<div class="bubble resp"><b>Mensagens</b><span class="n">'+fmt(c.hoje_respostas)+'</span><small>hoje</small></div>';
+   return '<article class="phone"><span class="ip-btn ip-action" aria-hidden="true"></span><span class="ip-btn ip-vol-up" aria-hidden="true"></span><span class="ip-btn ip-vol-down" aria-hidden="true"></span><span class="ip-btn ip-power" aria-hidden="true"></span><span class="ip-btn ip-camera" aria-hidden="true"></span><div class="display"><div class="notch" aria-hidden="true"></div>'+
+    '<div class="tag"><span>'+(c.slot===4?'Coletor':'WhatsApp '+c.slot)+'</span><span class="numero">'+esc(c.numero||'—')+'</span></div><div class="nome">'+esc(c.nome)+'</div>'+
+    (c.conectado?'':'<span class="pill off"><i></i>'+esc(c.status)+'</span>')+
+    '<div class="avatar '+cls+'">'+(c.slot===4?'<span class="fallback"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#6b2e8c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg></span>':'<img src="api/whatsapp-canais/foto?session='+encodeURIComponent(c.session)+'" alt="Foto do WhatsApp" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><span class="fallback" hidden>👑</span>')+'</div>'+
+    (c.slot===4?'<div data-receiver-pairing-host></div>':'')+baloes+
+-   '<div class="total" title="Total de mensagens dos últimos 30 dias"><small>TOTAL DE MENSAGENS · 30 DIAS</small><strong>'+fmt(c.total_30d)+'</strong></div>'+
+-   '<div class="cost" title="Custo estimado (últimos 30 dias): '+fmt(c.servico_30d)+' mensagens de serviço em conversas iniciadas pelo cliente (janela de 24h) − '+fmt(c.franquia_gratuita)+' grátis/mês = '+fmt(c.mensagens_cobradas_30d)+' cobradas × R$ 0,035. Mensagens recebidas do cliente são gratuitas. Tarifas oficiais podem variar."><small>CUSTO ESTIMADO*</small><strong>'+brl(c.custo_estimado)+'</strong></div>'+
++   '<div class="total" title="Total de mensagens dos '+periodoLabel+'"><small>TOTAL DE MENSAGENS · '+periodoLabel.toUpperCase()+'</small><strong>'+fmt(c.total_periodo)+'</strong></div>'+
++   '<div class="cost" title="Custos API Oficial estimados ('+periodoLabel+'): '+fmt(c.servico_periodo)+' mensagens de serviço em conversas iniciadas pelo cliente (janela de 24h); '+fmt(c.gratuitas_periodo)+' cobertas pelas franquias mensais de 1.000 grátis; '+fmt(c.mensagens_cobradas_periodo)+' cobradas × R$ 0,035. Mensagens recebidas do cliente são gratuitas. Tarifas oficiais podem variar."><small>CUSTOS API OFICIAL</small><strong>'+brl(c.custo_estimado)+'</strong></div>'+
+    (c.slot<4?'<div class="acoes"><button class="des" onclick="acaoSessao(\''+esc(c.session)+'\',\'desligar\')">Desligar</button>'+
+      '<button onclick="acaoSessao(\''+esc(c.session)+'\',\'conectar\')">Conectar</button></div>':
+      '<div class="acoes receiver-actions">'+
+      '<button type="button" class="des" data-receiver-command onclick="desligarReceptor()">Desligar</button>'+
+-     '<button type="button" data-receiver-command onclick="conectarReceptor()">Conectar · QR Code</button>'+
++     '<button type="button" data-receiver-command onclick="conectarReceptor()">Conectar QR</button>'+
+      '<button type="button" data-receiver-settings onclick="openPrintAgent({initialPane:\'whatsapp\'})">Configurações</button></div>')+'</div></article>';
+  }).join('');
+  document.querySelector('[data-receiver-pairing-host]')?.append(receiverPairing);
