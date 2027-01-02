@@ -2857,7 +2857,8 @@ def _allows_negative_stock(metadata, product_id, quantity, on_hand):
             Decimal(str(approved.get(str(product_id), "0"))) >= Decimal(str(quantity)))
 
 
-def _apply_order_item_stock_outflow(conn, *, order_id, order_number, item_id, product_id, quantity, metadata):
+def _apply_order_item_stock_outflow(conn, *, order_id, order_number, item_id, product_id, quantity, metadata,
+                                    counter_order: bool = False):
     """Convert a new order's reservation to a physical stock outflow exactly once."""
     if not product_id or not isinstance(metadata, dict) or metadata.get("inventory_tracking_version") != 1:
         return None
@@ -2869,7 +2870,9 @@ def _apply_order_item_stock_outflow(conn, *, order_id, order_number, item_id, pr
     ).fetchone()
     if not product:
         raise HTTPException(status_code=409, detail="Produto do pedido não existe mais; não foi feita baixa de estoque")
-    if not product["stock_counted_at"]:
+    counted = bool(product["stock_counted_at"])
+    uncounted_counter = not counted and counter_order
+    if not counted and not uncounted_counter:
         # uncounted-available-20261124: sem saldo conferido não há baixa de estoque.
         return None
 
@@ -2893,22 +2896,29 @@ def _apply_order_item_stock_outflow(conn, *, order_id, order_number, item_id, pr
         conn, [str(product_id)], excluding_order_id=order_id,
         excluding_reservation_item_id=item_id if reserved_order else None,
     ).get(str(product_id))
-    if not availability or availability["stock_available_for_sale"] is None:
-        raise HTTPException(status_code=409, detail="Não é possível finalizar: o estoque físico deste produto ainda não foi contado")
     on_hand = Decimal(str(product["stock_quantity"] or 0))
-    available_for_this_sale = Decimal(str(availability["stock_available_for_sale"]))
     amount = Decimal(str(quantity))
-    deficit_approved = amount > available_for_this_sale and _allows_negative_stock(
-        metadata, product_id, amount, on_hand
-    )
-    if amount > available_for_this_sale and not deficit_approved:
-        raise HTTPException(
-            status_code=409,
-            detail=f"Estoque disponível insuficiente para finalizar {product['name']}: disponível {available_for_this_sale}.",
+    if uncounted_counter:
+        # Venda presencial de balcão sem contagem prévia: a própria entrega
+        # inicia o saldo (0 → -1 etc.) e marca a contagem para as próximas saídas.
+        available_for_this_sale = Decimal("0")
+        deficit_approved = True
+    else:
+        if not availability or availability["stock_available_for_sale"] is None:
+            raise HTTPException(status_code=409, detail="Não é possível finalizar: o estoque físico deste produto ainda não foi contado")
+        available_for_this_sale = Decimal(str(availability["stock_available_for_sale"]))
+        deficit_approved = amount > available_for_this_sale and _allows_negative_stock(
+            metadata, product_id, amount, on_hand
         )
+        if amount > available_for_this_sale and not deficit_approved:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Estoque disponível insuficiente para finalizar {product['name']}: disponível {available_for_this_sale}.",
+            )
     new_balance = on_hand - amount
     conn.execute(
-        """UPDATE products SET stock_quantity=%s,updated_at=now()
+        """UPDATE products SET stock_quantity=%s,
+                  stock_counted_at=COALESCE(stock_counted_at,now()),updated_at=now()
            WHERE id=%s""",
         (new_balance, product_id),
     )
@@ -2929,9 +2939,11 @@ def _apply_order_item_stock_outflow(conn, *, order_id, order_number, item_id, pr
             "previous_quantity": str(on_hand), "new_quantity": str(new_balance),
             "reservation_consumed": reserved_order,
             "negative_stock_approved": deficit_approved,
+            "uncounted_counter_outflow": uncounted_counter,
         })),
     )
-    return {"product_id": str(product_id), "quantity": str(amount), "stock_quantity": str(new_balance)}
+    return {"product_id": str(product_id), "quantity": str(amount), "stock_quantity": str(new_balance),
+            "stock_counted_at_assigned": uncounted_counter}
 
 
 def _day_bound(day: date, *, next_day: bool = False) -> datetime:
@@ -7661,7 +7673,7 @@ def _dispatch_order(order_id: UUID, payload: OrderDispatchIn, request: Request, 
     actor = str(request.state.panel_user.get("display_name") or request.state.panel_user.get("username") or "Operador")[:180]
     with (db() if connection is None else nullcontext(connection)) as conn:
         order = conn.execute(
-            "SELECT id,order_number,status,metadata FROM customer_orders WHERE id=%s FOR UPDATE", (order_id,)
+            "SELECT id,order_number,status,source,sale_origin,metadata FROM customer_orders WHERE id=%s FOR UPDATE", (order_id,)
         ).fetchone()
         if not order:
             raise HTTPException(status_code=404, detail="Pedido não encontrado")
@@ -7687,10 +7699,12 @@ def _dispatch_order(order_id: UUID, payload: OrderDispatchIn, request: Request, 
         if not active_rows or any(row["status"] != "pronto" for row in active_rows):
             raise HTTPException(status_code=409, detail="Há itens sem pagamento ou não liberados; revise o pedido antes da saída")
         effects = []
+        counter_order = order["source"] == "balcao" or order["sale_origin"] == "presencial"
         for row in active_rows:
             effect = _apply_order_item_stock_outflow(
                 conn, order_id=order_id, order_number=order["order_number"], item_id=row["id"],
                 product_id=row["product_id"], quantity=row["quantity"], metadata=tracking,
+                counter_order=counter_order,
             )
             if effect:
                 effects.append(effect)

@@ -3,6 +3,14 @@
 Formato inspirado em Keep a Changelog e Versionamento Semântico (SemVer).
 Escopo deste changelog: painel operacional (`atual-pecas-basic`), atendimento automático (Canais WhatsApp/WA4) e coletor de impressão.
 
+## [1.5.1] - 2027-01-02
+
+### Fixed
+- **Pedido de balcão — entrega sem reimpressão:** ao abrir um pedido de balcão já impresso e clicar em **Entregar pedido**, o sistema registra pagamento + saída, movimenta o estoque e encerra sem abrir o comprovante final nem oferecer nova impressão. O botão foi renomeado de “Pedido entregue” para **Entregar pedido**; a opção “Outra retirada” de balcão não exibe mais prévia 80 mm/botão Imprimir; nenhuma entrada nova é criada na fila de impressão.
+- **Baixa de estoque na entrega do balcão:** pedidos de balcão com produto sem contagem registrada (`stock_counted_at IS NULL`) agora movimentam o estoque na entrega e marcam a contagem (ex.: 0 → -1), mantendo a regra de produtos contados/aprovação de negativo e preservando pedidos de outras origens sem baixa para itens não contados.
+- Testes transacionais com rollback no pedido real 83936 (sem alterar produção): entrega, estoque 0 → -1, contagem marcada, sem nova fila de impressão, bloqueio de dupla baixa; venda direta de balcão sem contagem 0 → -2; 55 testes de regressão aprovados; UI validada em navegador autenticado.
+- Documentação `ENTREGA_PEDIDO_BALCAO_SEM_REIMPRESSAO_20270102.md`, patches versionados, cache-busting `orders-panel.js?rev=20270102-entrega-balcao-sem-reimpressao` e backup `/home/backups/atualpecas/pedido-balcao-entrega-20270102/`.
+
 ## [1.5.0] - 2027-01-02
 
 ### Added
