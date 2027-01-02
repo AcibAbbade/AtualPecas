@@ -46,3 +46,15 @@ Backups: `/home/backups/atualpecas/fiori-atendimento-automatico-20270101/` (`bef
 - `management-panel.js` servido: classe aplicada **só** na aba automatic (linha 187 confirma a condicional).
 - `bot-panel.js` servido: 0 ocorrências de `promos-fiori-launchpad`; `alt` único presente.
 - Publicado somente em `atual-pecas-basic-panel-primary-1`; `bot-api` e demais stacks intocados.
+
+## 6. Ajuste de cache dos scripts (verificação da tela)
+
+Ao verificar a tela publicada, os arquivos JS no servidor já continham o Fiori, mas o `index.html` ainda referenciava os revs antigos (`management-panel.js?rev=promo-schedule-v1-20270101` e `bot-panel.js?rev=promo-schedule-v1-20270101`). Com isso o navegador/CDN podia continuar entregando o JS antigo (tela sem o frame Fiori). Os revs foram atualizados para `fiori-automatico-20270101` em `index.html`:
+
+```html
+<link rel="stylesheet" href="/static/fiori-launchpad-automatico.css?rev=fiori-automatico-20270101">
+<script src="/static/management-panel.js?rev=fiori-automatico-20270101"></script>
+<script src="/static/bot-panel.js?rev=fiori-automatico-20270101"></script>
+```
+
+Verificação após o ajuste: HTML servido em `/painel-operacional/` traz as três ocorrências de `fiori-automatico-20270101`; `management-panel.js` servido contém `automatic-fiori-launchpad` e `fiori-shellbar`; `bot-panel.js` servido contém `fiori-tile`; CSS em `/painel-operacional/static/fiori-launchpad-automatico.css` responde **200**; health `200 {"status":"ok","sessions":4}`. Se algum navegador ainda exibir a tela antiga, um recarregamento forçado (Ctrl+F5) resolve.
