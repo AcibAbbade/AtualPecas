@@ -14,6 +14,13 @@
 - Trocar de Dinheiro para outra forma limpa `cash_received`; o popup não aparece para Pix/Crédito.
 - A barra “Pagamento do balcão” mantém os 5 controles iguais (Vendedor, Pagamento, Cancelar, Salvar, Finalizar e imprimir; ~73,9 × 38 px no padrão), sem campo inline extra.
 
+## Ajuste visual (02/01/2027)
+- Barra de títulos do popup agora acompanha a paleta ativa: usa `linear-gradient(100deg, var(--ap-gradient-light), var(--ap-gradient-deep))` com texto/borda em `var(--ap-accent)` (ex.: tema rosa → degradê rosa com texto magenta).
+- Botão **× Fechar** sem cor de fundo, sem gradiente, sem borda e sem sombra; apenas o caractere na cor da paleta.
+- Altura da barra de títulos reduzida para **33 px** (padding 4 px 10 px, título 14 px, botão × 24 × 24 px).
+- Input numérico sem setas nativas (`appearance:textfield` e spin buttons ocultos), mantendo largura total e foco.
+- Cache-busting `uniform-fields.css?rev=20270102-popup-paleta-v2`; backups `popup-paleta-20270102` e `popup-paleta-v2-20270102`; patch `popup_paleta_20270102.patch`.
+
 ## Arquivos e backup
 - Backup antes da alteração: `/home/backups/atualpecas/pagamento-dinheiro-popup-20270102/` (`sales-workbench.js.before/.after`, `uniform-fields.css.before/.after`, `index.html.before/.after`).
 - Patch: `coletor-windows-20261231/popup_pagamento_dinheiro_20270102.patch`.

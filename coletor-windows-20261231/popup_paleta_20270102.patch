@@ -1,0 +1,72 @@
+--- a/uniform-fields.css
++++ b/uniform-fields.css
+@@ -389,3 +389,58 @@
+   min-width: 0 !important;
+   flex: 1 1 auto !important;
+ }
++
++/* Popup de dinheiro: barra de títulos com a paleta ativa e × sem fundo (02/01/2027). */
++html#atual-pecas-ui body .modal-back.sales-cash-back > .modal.sales-cash-modal > .modal-head {
++  margin: -12px -14px 12px !important;
++  padding: 8px 12px !important;
++  border: 0 !important;
++  border-bottom: 1px solid var(--ap-accent, #a33589) !important;
++  border-radius: 7px 7px 0 0 !important;
++  background: linear-gradient(100deg, var(--ap-gradient-light, #e9eef3), var(--ap-gradient-deep, #cfd9e3)) !important;
++  color: var(--ap-accent, #183043) !important;
++  box-shadow: none !important;
++}
++html#atual-pecas-ui body .modal-back.sales-cash-back > .modal.sales-cash-modal > .modal-head h2 {
++  color: inherit !important;
++}
++html#atual-pecas-ui body .modal-back.sales-cash-back > .modal.sales-cash-modal > .modal-head > button.modal-close {
++  background: transparent !important;
++  background-image: none !important;
++  border: 0 !important;
++  box-shadow: none !important;
++  color: inherit !important;
++}
++:is(#app#app#app#app, body .modal-back.sales-cash-back .modal.sales-cash-modal) input.sales-cash-input {
++  -webkit-appearance: textfield !important;
++  appearance: textfield !important;
++}
++:is(#app#app#app#app, body .modal-back.sales-cash-back .modal.sales-cash-modal) input.sales-cash-input::-webkit-inner-spin-button,
++:is(#app#app#app#app, body .modal-back.sales-cash-back .modal.sales-cash-modal) input.sales-cash-input::-webkit-outer-spin-button {
++  -webkit-appearance: none !important;
++  display: none !important;
++  width: 0 !important;
++  margin: 0 !important;
++  background: none !important;
++}
++
++/* Cabeçalho do popup de dinheiro mais baixo (02/01/2027). */
++html#atual-pecas-ui body .modal-back.sales-cash-back > .modal.sales-cash-modal > .modal-head {
++  margin: -12px -14px 10px !important;
++  padding: 4px 10px !important;
++  min-height: 0 !important;
++  height: auto !important;
++}
++html#atual-pecas-ui body .modal-back.sales-cash-back > .modal.sales-cash-modal > .modal-head h2 {
++  font-size: 14px !important;
++  line-height: 1.15 !important;
++}
++html#atual-pecas-ui body .modal-back.sales-cash-back > .modal.sales-cash-modal > .modal-head > button.modal-close {
++  min-inline-size: 24px !important;
++  min-block-size: 24px !important;
++  width: 24px !important;
++  height: 24px !important;
++  padding: 0 !important;
++  font-size: 18px !important;
++  line-height: 1 !important;
++}
+--- a/index.html
++++ b/index.html
+@@ -331,7 +331,7 @@
+ 
+ <link rel="stylesheet" href="/static/shopping-compact.css?rev=20261206-largura-compras-v2">
+ <link rel="stylesheet" href="/static/bot-panel.css?rev=editor-respostas-v2">
+-  <link rel="stylesheet" href="/static/uniform-fields.css?rev=20270102-pagamento-dinheiro-popup-v2">
++  <link rel="stylesheet" href="/static/uniform-fields.css?rev=20270102-popup-paleta-v2">
+ <link id="fichario-estilo" rel="stylesheet" media="screen" href="/static/fichario.css?rev=20261206-banco-creditos-amplo">
+ <style>
+     html#atual-pecas-ui body .workspace:has(> #app > .panel-loading) > .topbar {

@@ -3,6 +3,12 @@
 Formato inspirado em Keep a Changelog e Versionamento Semântico (SemVer).
 Escopo deste changelog: painel operacional (`atual-pecas-basic`), atendimento automático (Canais WhatsApp/WA4) e coletor de impressão.
 
+## [1.4.5] - 2027-01-02
+
+### Changed
+- **Popup “Digite o Valor recebido” — acabamento visual:** barra de títulos com o degradê da paleta ativa (`--ap-gradient-light` → `--ap-gradient-deep`) e texto/borda na cor de destaque (`--ap-accent`); botão **× Fechar** sem fundo/gradiente/borda/sombra; barra de títulos reduzida para **33 px** (título 14 px, botão × 24 × 24 px, padding 4 px 10 px); setas nativas do input numérico ocultas. Cache-busting `uniform-fields.css?rev=20270102-popup-paleta-v2`.
+- Documentação `POPUP_PAGAMENTO_DINHEIRO_20270102.md` atualizada; backups `popup-paleta-20270102` e `popup-paleta-v2-20270102`; patch `popup_paleta_20270102.patch`.
+
 ## [1.4.4] - 2027-01-02
 
 ### Added
