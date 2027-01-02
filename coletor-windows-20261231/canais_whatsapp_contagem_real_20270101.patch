@@ -1,0 +1,72 @@
+--- a/whatsapp_canais_ui.py
++++ b/whatsapp_canais_ui.py
+@@ -93,6 +93,15 @@
+                 WHERE m.occurred_at >= (%s::date::timestamp AT TIME ZONE 'America/Sao_Paulo')
+             """, (inicio_mes.isoformat(),))
+             linhas = cur.fetchall()
++            cur.execute("""SELECT a.session, count(*)::int AS total,
++                count(*) FILTER (WHERE m.direction='IN')::int AS recebidas,
++                count(*) FILTER (WHERE m.message_kind='BOT_RESPONSE')::int AS respostas,
++                count(*) FILTER (WHERE m.message_kind='FALLBACK_HUMAN')::int AS fallbacks
++                FROM ops.attendance_messages m
++                JOIN ops.attendances a ON a.id = m.attendance_id
++                WHERE a.session = ANY(%s)
++                GROUP BY a.session""", ([sessao for slot, sessao, _nome in SESSOES if slot < 4],))
++            totais_sessao = {row["session"]: row for row in cur.fetchall()}
+             cur.execute("""SELECT count(*)::int AS total,
+                 count(*) FILTER (WHERE message_id IS NOT NULL)::int AS received,
+                 count(*) FILTER (WHERE message_id IS NOT NULL AND order_id IS NULL)::int AS unlinked,
+@@ -106,21 +115,19 @@
+     session_status = _session_statuses()
+     status_labels = {"WORKING": "Conectado", "SCAN_QR_CODE": "Aguardando QR",
+                      "STARTING": "Iniciando", "FAILED": "Falha na sessão", "STOPPED": "Desconectado"}
+-    # Contagem associada ao numero (phone_e164), nao a posicao do cartao.
+-    por_numero = {}
+-    for r in linhas:
+-        numero = str(r.get("phone_e164") or r["session"])
+-        por_numero.setdefault(numero, []).append(r)
+-
+     canais = []
+     for slot, sessao, nome in SESSOES:
+         linhas_canal = [r for r in linhas if r["session"] == sessao]
+-        telefone = str((linhas_canal[0].get("phone_e164") if linhas_canal else None) or sessao)
+-        linhas_numero = por_numero.get(telefone, linhas_canal)
+         hoje_linhas = [r for r in linhas_canal if r["occurred_at"].astimezone(tz).date() == hoje]
+-        recebidas = sum(1 for r in linhas_numero if r["direction"] == "IN")
+-        respostas = sum(1 for r in linhas_numero if r["message_kind"] == "BOT_RESPONSE")
+-        fallbacks = sum(1 for r in linhas_numero if r["message_kind"] == "FALLBACK_HUMAN")
++        recebidas_mes = sum(1 for r in linhas_canal if r["direction"] == "IN")
++        respostas_mes = sum(1 for r in linhas_canal if r["message_kind"] == "BOT_RESPONSE")
++        fallbacks_mes = sum(1 for r in linhas_canal if r["message_kind"] == "FALLBACK_HUMAN")
++        total_mes = len(linhas_canal)
++        tudo = totais_sessao.get(sessao) or {}
++        recebidas = int(tudo.get("recebidas") or 0)
++        respostas = int(tudo.get("respostas") or 0)
++        fallbacks = int(tudo.get("fallbacks") or 0)
++        total_historico = int(tudo.get("total") or 0)
+         ultima = max((r["occurred_at"] for r in linhas_canal), default=None)
+         heuristico = bool(ultima and (datetime.now(tz) - ultima.astimezone(tz)) < timedelta(hours=6))
+         info = session_status.get(sessao)
+@@ -146,7 +153,10 @@
+             "status": status,
+             "recebidas": print_queue["received"] if slot == 4 else recebidas,
+             "respostas": respostas,
+-            "fallbacks": fallbacks, "total": print_queue["received"] if slot == 4 else recebidas + respostas + fallbacks,
++            "fallbacks": fallbacks,
++            "total": print_queue["received"] if slot == 4 else total_historico,
++            "recebidas_mes": recebidas_mes, "respostas_mes": respostas_mes,
++            "fallbacks_mes": fallbacks_mes, "total_mes": total_mes,
+             "print_unlinked": print_queue["unlinked"] if slot == 4 else 0,
+             "print_registered": print_queue["registered"] if slot == 4 else 0,
+             "print_prepared": print_queue["prepared"] if slot == 4 else 0,
+@@ -405,8 +415,8 @@
+   const cls=corpus[i]?.classe||'';
+   const baloes=c.slot===4
+    ? '<div class="bubble"><b>Pedidos recebidos</b><span class="n">'+fmt(c.total)+'</span><small>'+fmt(c.print_unlinked)+' sem vínculo · '+fmt(c.print_registered)+' vinculados · '+fmt(c.print_prepared)+' cupons preparados</small></div>'
+-   : '<div class="bubble"><b>Recebidas</b><span class="n">'+fmt(c.recebidas)+'</span><small>'+fmt(c.hoje_recebidas)+' hoje · '+fmt(c.fallbacks)+' fallback</small></div>'+
+-     '<div class="bubble resp"><b>Respostas do bot</b><span class="n">'+fmt(c.respostas)+'</span><small>mês corrente por canal</small></div>';
++   : '<div class="bubble"><b>Recebidas</b><span class="n">'+fmt(c.recebidas)+'</span><small>'+fmt(c.recebidas_mes)+' no mês · '+fmt(c.hoje_recebidas)+' hoje</small></div>'+
++     '<div class="bubble resp"><b>Respostas do bot</b><span class="n">'+fmt(c.respostas)+'</span><small>'+fmt(c.respostas_mes)+' no mês corrente</small></div>';
+   return '<article class="phone"><span class="ip-btn ip-action" aria-hidden="true"></span><span class="ip-btn ip-vol-up" aria-hidden="true"></span><span class="ip-btn ip-vol-down" aria-hidden="true"></span><span class="ip-btn ip-power" aria-hidden="true"></span><span class="ip-btn ip-camera" aria-hidden="true"></span><div class="display"><div class="notch" aria-hidden="true"></div>'+
+    '<div class="tag">WhatsApp '+c.slot+'</div><div class="nome">'+esc(c.nome)+'</div>'+
+    '<span class="pill '+(c.conectado?'':'off')+'"><i></i>'+esc(c.status)+'</span>'+

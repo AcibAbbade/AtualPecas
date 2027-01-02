@@ -47,3 +47,15 @@
 - Verificação direta no WAHA: todas as 4 sessões `WORKING` — WhatsApp 1 (5512978124606), WhatsApp 2 (5512991066800), WhatsApp 3 (5512981887311) e WhatsApp 4 (5512991350730).
 - Tela confirmada no navegador: os 4 cartões exibem “Conectado” (verde).
 - Patch: `coletor-windows-20261231/canais_whatsapp_status_real_20270101.patch`; backup `/home/backups/atualpecas/canais-status-real-20270101/`.
+
+## Revisão 6 — contagem real de mensagens por canal (01/01/2027)
+
+- **Causa do número errado:** a API agrupava as mensagens por `phone_e164` (telefone do cliente) e usava esse subconjunto como se fosse o canal, reduzindo drasticamente “Recebidas”, “Respostas do bot” e “Total”.
+- **Correção:** contagem por `ops.attendances.session` (a sessão do canal). O histórico completo vem de agregação SQL por sessão e o mês corrente de `ops.attendance_messages`; o WhatsApp 4 continua com `print_agent_queue` (70 pedidos/mensagens recebidas).
+- **Números reais exibidos (01/01/2027):**
+  - WhatsApp 1 (`atual`): **104.460** mensagens no total · 64.287 recebidas · 21.962 respostas do bot · 12 no mês (6 recebidas, 3 respostas, 1 fallback)
+  - WhatsApp 2 (`atual-02`): **106.954** mensagens no total · 64.243 recebidas · 21.662 respostas do bot · 16 no mês (8 recebidas, 4 respostas, 1 fallback)
+  - WhatsApp 3 (`atual-03`): **67.757** mensagens no total · 41.636 recebidas · 13.051 respostas do bot · 6 no mês (3 recebidas, 1 resposta, 1 fallback)
+  - WhatsApp 4 (`atual-04`): **70** pedidos/mensagens recebidas no coletor · 14 vinculados · 56 sem vínculo · 11 cupons preparados
+- Tela confirmada no navegador: totais históricos no cartão principal e “no mês · hoje” no detalhe, sem rolagem interna.
+- Patch: `coletor-windows-20261231/canais_whatsapp_contagem_real_20270101.patch`; backup `/home/backups/atualpecas/canais-contagem-real-20270101/`.
