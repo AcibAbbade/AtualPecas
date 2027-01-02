@@ -178,7 +178,7 @@
         page = '<div class="fiori-shellbar"><span class="fiori-logo">ATUAL PEÇAS</span><span class="fiori-title">Configurações · Atendimento Automático</span></div>'
           + '<div class="fiori-content">'
           + '<h1 class="fiori-page-title">' + serviceLabel + '</h1>'
-          + '<p class="fiori-page-subtitle">Ajustes do atendimento automático do WhatsApp. As alterações valem para as próximas mensagens; o histórico já registrado permanece.</p>'
+          + '<p class="fiori-page-subtitle">Atendimento automático do WhatsApp.</p>'
           + picker + body
           + '</div>';
       } else {
