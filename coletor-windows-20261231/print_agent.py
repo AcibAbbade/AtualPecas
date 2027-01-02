@@ -12,6 +12,7 @@ import re
 import secrets
 import time
 import unicodedata
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import zipfile
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -1767,6 +1768,91 @@ def _future_starts(cur, expected, host, cursors, eligible, now):
     return ready, arm
 
 
+def _fetch_one_sender(number, state, now_timestamp, host, session, tests, fresh):
+    """Busca páginas do WAHA para um remetente. Retorna tupla para agregação segura."""
+    last_timestamp = int(state["last_timestamp"]) if state else 0
+    scan_until = int(state["scan_until"]) if state and state["scan_until"] else now_timestamp
+    scan_since = (int(state["scan_since"]) if state and state["scan_until"] and state["scan_since"] is not None
+                  else max(0, (last_timestamp or (now_timestamp - RECEIVER_SYNC_INITIAL_LOOKBACK_SECONDS)) - 10))
+    if number in fresh:
+        scan_since = now_timestamp
+    if number in tests:
+        scan_since = max(scan_since, tests[number])
+        if scan_since > scan_until:
+            return (number, [], None, 0, False, False, set())
+    chat = quote(number + "@c.us", safe="")
+    offset = int(state["scan_offset"] or 0) if state and state["scan_until"] else 0
+    pages = 0
+    complete = False
+    unresolved = False
+    page_failed = 0
+    page_entries = []
+    sender_gaps = False
+    while pages < RECEIVER_SYNC_MAX_PAGES:
+        path = (f"/api/{session}/chats/{chat}/messages?limit={RECEIVER_SYNC_PAGE_SIZE}"
+                f"&offset={offset}&filter.timestamp.gte={scan_since}&filter.timestamp.lte={scan_until}"
+                f"&filter.fromMe=false&downloadMedia=false")
+        try:
+            messages = waha_get(path, host)
+            if not isinstance(messages, list):
+                raise ValueError("Formato inesperado na lista de mensagens do WAHA")
+        except (HTTPError, URLError, TimeoutError, OSError, ValueError):
+            page_failed = 1
+            break
+        pages += 1
+        page = []
+        aliases = {}
+        unresolved = False
+        for message in messages:
+            envelope = message
+            source = str(message.get("from") or "")
+            if source.endswith("@lid"):
+                if message.get("fromMe") is not False or message.get("participant"):
+                    continue
+                if not re.fullmatch(r"[0-9]{1,24}@lid", source):
+                    unresolved = True
+                    break
+                if source not in aliases:
+                    try:
+                        pair = waha_get(f"/api/{session}/lids/{source[:-4]}", host)
+                    except (HTTPError, URLError, TimeoutError, OSError, ValueError):
+                        unresolved = True
+                        break
+                    if (not isinstance(pair, dict) or pair.get("lid") != source
+                            or phone_number(pair.get("pn")) != number):
+                        unresolved = True
+                        break
+                    aliases[source] = number + "@c.us"
+                message = {**message, "from": aliases[source]}
+            parsed = incoming_order_message(message, number)
+            if parsed:
+                stable = _wa4_identity(envelope, parsed, verified_lid=source if source in aliases else None)
+                page.append((parsed, stable))
+            elif message.get("body") and not message.get("fromMe"):
+                sender_gaps = True
+        if unresolved:
+            sender_gaps = True
+            page_failed = 1
+            break
+        page_entries.extend(page)
+        if len(messages) < RECEIVER_SYNC_PAGE_SIZE:
+            complete = True
+            break
+        offset += RECEIVER_SYNC_PAGE_SIZE
+    if not complete and pages >= RECEIVER_SYNC_MAX_PAGES and not unresolved:
+        return (number, [], {"last_timestamp": last_timestamp,
+                             "scan_since": scan_since, "scan_until": scan_until,
+                             "scan_offset": offset},
+                page_failed, True, False, set())
+    elif complete:
+        return (number, page_entries, {"last_timestamp": scan_until,
+                                       "scan_since": None, "scan_until": None,
+                                       "scan_offset": 0},
+                page_failed, False, sender_gaps, (set() if not sender_gaps else {number}))
+    return (number, page_entries, None, page_failed, False, sender_gaps,
+            (set() if not sender_gaps else {number}))
+
+
 def _sync_pages(conn, receive_only, keys_ready):
     with conn.cursor(row_factory=dict_row) as cur:
         schema = cur.execute("""SELECT to_regclass('print_agent_queue') AS queue_table,
@@ -1789,11 +1875,6 @@ def _sync_pages(conn, receive_only, keys_ready):
         return {"connected": False, "inserted": 0, "redacted": 0, "bot_numbers": bots,
                 "checked": checked, "mismatch": mismatch, "receiver": expected}
 
-    incoming = []
-    gaps = set()
-    cursor_updates = {}
-    failed = 0
-    truncated = []
     tests = _test_senders()
     tests.update({n:t for n,t in training.items() if n in original_senders})
     tests.pop(expected, None)
@@ -1809,84 +1890,38 @@ def _sync_pages(conn, receive_only, keys_ready):
         if isinstance(planned, dict):
             fresh = {n for n, t in planned.items() if type(t) is int and now_timestamp < t < 4102444800
                      and n in original_senders and n not in cursors}
-    for number in senders:
-        state = cursors.get(number)
-        last_timestamp = int(state["last_timestamp"]) if state else 0
-        scan_until = int(state["scan_until"]) if state and state["scan_until"] else now_timestamp
-        scan_since = (int(state["scan_since"]) if state and state["scan_until"] and state["scan_since"] is not None
-                      else max(0, (last_timestamp or (now_timestamp - RECEIVER_SYNC_INITIAL_LOOKBACK_SECONDS)) - 10))
-        if number in fresh:
-            scan_since = now_timestamp
-        if number in tests:
-            scan_since = max(scan_since, tests[number])
-            if scan_since > scan_until:
-                continue
-        chat = quote(number + "@c.us", safe="")
-        offset = int(state["scan_offset"] or 0) if state and state["scan_until"] else 0
-        pages = 0
-        complete = False
-        unresolved = False
-        while pages < RECEIVER_SYNC_MAX_PAGES:
-            path = (f"/api/{SESSION}/chats/{chat}/messages?limit={RECEIVER_SYNC_PAGE_SIZE}"
-                    f"&offset={offset}&filter.timestamp.gte={scan_since}&filter.timestamp.lte={scan_until}"
-                    f"&filter.fromMe=false&downloadMedia=false")
+
+    # Coleta paralela de páginas do WAHA por remetente (HTTP independente).
+    # O banco é usado só na gravação abaixo; o lock não fica segurado durante a rede.
+    incoming = []
+    gaps = set()
+    cursor_updates = {}
+    failed = 0
+    truncated = []
+    max_workers = max(1, min(len(senders), 8))
+    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+        future_to_number = {
+            pool.submit(_fetch_one_sender, number, cursors.get(number), now_timestamp,
+                        host, SESSION, tests, fresh): number
+            for number in senders
+        }
+        for future in as_completed(future_to_number):
+            number = future_to_number[future]
             try:
-                messages = waha_get(path, host)
-                if not isinstance(messages, list):
-                    raise ValueError("Formato inesperado na lista de mensagens do WAHA")
-            except (HTTPError, URLError, TimeoutError, OSError, ValueError):
+                num, page_entries, cursor, f, tr, unr, g = future.result()
+            except Exception as exc:
+                logger.exception("Falha ao coletar páginas do WAHA para %s", number)
                 failed += 1
-                break
-            pages += 1
-            # A direct WAHA chat may return a private LID instead of the phone.
-            # Resolve on the verified receiver only. Never infer a phone from LID digits.
-            page = []
-            aliases = {}
-            unresolved = False
-            for message in messages:
-                envelope = message
-                source = str(message.get("from") or "")
-                if source.endswith("@lid"):
-                    if message.get("fromMe") is not False or message.get("participant"):
-                        continue
-                    if not re.fullmatch(r"[0-9]{1,24}@lid", source):
-                        unresolved = True
-                        break
-                    if source not in aliases:
-                        try:
-                            pair = waha_get(f"/api/{SESSION}/lids/{source[:-4]}", host)
-                        except (HTTPError, URLError, TimeoutError, OSError, ValueError):
-                            unresolved = True
-                            break
-                        if (not isinstance(pair, dict) or pair.get("lid") != source
-                                or phone_number(pair.get("pn")) != number):
-                            unresolved = True
-                            break
-                        aliases[source] = number + "@c.us"
-                    message = {**message, "from": aliases[source]}
-                parsed = incoming_order_message(message, number)
-                if parsed:
-                    stable = _wa4_identity(envelope, parsed, verified_lid=source if source in aliases else None)
-                    page.append((parsed, stable))
-                elif message.get("body") and not message.get("fromMe"):
-                    gaps.add(number)
-            if unresolved:
-                gaps.add(number)
-                failed += 1
-                break
-            incoming.extend(page)
-            if len(messages) < RECEIVER_SYNC_PAGE_SIZE:
-                complete = True
-                break
-            offset += RECEIVER_SYNC_PAGE_SIZE
-        if not complete and pages >= RECEIVER_SYNC_MAX_PAGES and not unresolved:
-            truncated.append(number)
-            cursor_updates[number] = {"last_timestamp": last_timestamp,
-                                      "scan_since": scan_since, "scan_until": scan_until,
-                                      "scan_offset": offset}
-        elif complete:
-            cursor_updates[number] = {"last_timestamp": scan_until,
-                                      "scan_since": None, "scan_until": None, "scan_offset": 0}
+                continue
+            failed += f
+            if tr:
+                truncated.append(num)
+                cursor_updates[num] = cursor
+            elif cursor is not None:
+                cursor_updates[num] = cursor
+            incoming.extend(page_entries)
+            if unr or g:
+                gaps.add(num)
 
     with conn.cursor(row_factory=dict_row) as cur:
         config = load_settings(cur)
