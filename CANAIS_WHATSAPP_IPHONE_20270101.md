@@ -109,3 +109,8 @@
 - **Custo estimado*** recalculado sobre as mensagens **enviadas nos últimos 30 dias** (R$ 0,08/msg): WhatsApp 1 **R$ 1.725,68**; WhatsApp 2 **R$ 902,96**; WhatsApp 3 **R$ 779,52**; Coletor **R$ 0,32**.
 - Subtítulo atualizado: “4 canais (WhatsApp 1 a 3 + Coletor) · últimos 30 dias · custo est. R$ 0,08/msg enviada”. Sem corte/rolagem (`scrollHeight == clientHeight`).
 - Patch: `coletor-windows-20261231/canais_whatsapp_30dias_hoje_20270101.patch`; backup `/home/backups/atualpecas/canais-30dias-hoje-20270101/`.
+
+## Revisão 13 — fonte do custo estimado menor (01/01/2027)
+
+- Reduzida a fonte da linha “CUSTO ESTIMADO*” nos cartões: rótulo de `0,72cqw` para `0,6cqw` e valor de `1,25cqw` para `1,02cqw`.
+- Patch: `coletor-windows-20261231/canais_whatsapp_fonte_custo_20270101.patch`; backup `/home/backups/atualpecas/canais-fonte-custo-20270101/`.

@@ -1,0 +1,13 @@
+--- a/whatsapp_canais_ui.py
++++ b/whatsapp_canais_ui.py
+@@ -338,8 +338,8 @@
+ body.embedded .avatar svg,.body.embedded .avatar .fallback{width:7.8cqw;height:7.8cqw;max-width:80%;max-height:80%}
+ body.embedded .tag .numero{text-transform:none;letter-spacing:0;font-weight:600;font-size:.92cqw;color:#3d464c;white-space:nowrap}
+ body.embedded .cost{display:flex;align-items:baseline;justify-content:space-between;gap:.4cqw;border-top:1px solid var(--line);padding-top:.45cqw}
+-body.embedded .cost small{font-size:.72cqw;line-height:1.1}
+-body.embedded .cost strong{font-size:1.25cqw;white-space:nowrap;font-variant-numeric:tabular-nums}
++body.embedded .cost small{font-size:.6cqw;line-height:1.1}
++body.embedded .cost strong{font-size:1.02cqw;white-space:nowrap;font-variant-numeric:tabular-nums}
+ body.embedded .bubble{padding:.7cqw .95cqw;font-size:1.08cqw;line-height:1.2;border-radius:.8cqw;gap:.15cqw .4cqw;max-width:92%}
+ body.embedded .bubble small{font-size:.86cqw;line-height:1.25}
+ body.embedded .bubble .n,body.embedded .total strong{font-size:1.45cqw}
