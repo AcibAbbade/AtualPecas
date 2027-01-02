@@ -1,0 +1,60 @@
+--- a/management-panel.js
++++ b/management-panel.js
+@@ -169,7 +169,7 @@
+         if (!pages.some(([key]) => key === service)) service = pages[0][0];
+         const serviceLabel = pages.find(([key]) => key === service)?.[1] || 'Atendimento automático';
+         const options = pages.map(([key, label]) => `<option value="${key}" ${service === key ? 'selected' : ''}>${label}</option>`).join('');
+-        const picker = `<div class="fiori-service-picker"><label class="fiori-field-label">Função do atendimento<select class="fiori-select" data-automatic-service onchange="openAutomaticService(this.value)">${options}</select></label></div>`;
++        const picker = `<div class="fiori-service-picker"><label class="fiori-field-label">Selecione<select class="fiori-select" data-automatic-service aria-label="Selecione a função do atendimento" onchange="openAutomaticService(this.value)">${options}</select></label></div>`;
+         let body;
+         if (service === 'channels') body = '<div class="shell"><section class="card management-channel-card"><iframe title="Gerenciadores WhatsApp" onload="syncChannelPeriod()" src="/painel-operacional/whatsapp-canais?theme=' + (document.body?.dataset.apTheme || 'rose') + '"></iframe></section></div>';
+         else if (service === 'categories') body = await window.renderBotCategories();
+--- a/fiori-launchpad-automatico.css
++++ b/fiori-launchpad-automatico.css
+@@ -500,14 +500,23 @@
+   gap: 0.3rem !important;
+   white-space: nowrap !important;
+ }
+-.automatic-fiori-launchpad .fiori-channels-head .fiori-service-picker .fiori-select {
+-  min-width: 6.4rem !important;
+-  width: auto !important;
++/* Campo de função padronizado com Período e botões (altura 30px, azul Fiori) */
++#app#app#app#app .automatic-fiori-launchpad .fiori-channels-head .fiori-service-picker select.fiori-select {
++  width: 9.5rem !important;
++  min-width: 0 !important;
++  max-width: 9.5rem !important;
+   min-height: 30px !important;
+   height: 30px !important;
+   padding: 0.15rem 0.35rem !important;
+   font-size: 0.68rem !important;
++  font-weight: 700 !important;
+   line-height: 1.25 !important;
++  color: #0b5c8f !important;
++  background: #fff !important;
++  border: 1px solid #b8cfe0 !important;
++  border-radius: 4px !important;
++  text-align: left !important;
++  box-shadow: none !important;
+ }
+ .automatic-fiori-launchpad .fiori-period-picker {
+   display: flex !important;
+--- a/index.html
++++ b/index.html
+@@ -403,7 +403,7 @@
+   <script src="/static/catalog-sales-facets-ui.js?rev=facet-visibility-20261108-v1"></script>
+   <script src="/static/workflow-panels.js?rev=menu-chat-bot-v1"></script>
+   <script src="/static/access-admin.js?rev=20261216-win"></script>
+-  <script src="/static/management-panel.js?rev=fiori-automatico-20270101-v6"></script>
++  <script src="/static/management-panel.js?rev=fiori-automatico-20270101-v7"></script>
+   <script src="/static/customer-credits.js?rev=20261207-cupom-v2"></script>
+   
+   <script src="/static/auth.js?rev=menu-chat-bot-v1"></script>
+@@ -463,7 +463,7 @@
+ <script src="/static/bot-panel.js?rev=fiori-automatico-20270101"></script>
+   <script src="/static/compact-numbers.js?rev=20261205-v1"></script>
+ <link rel="stylesheet" href="/static/lookup-controls.css?rev=20261206-colunas">
+-<link rel="stylesheet" href="/static/fiori-launchpad-automatico.css?rev=fiori-automatico-20270101-v14">
++<link rel="stylesheet" href="/static/fiori-launchpad-automatico.css?rev=fiori-automatico-20270101-v15">
+ <link rel="stylesheet" href="/static/settings-organize.css?rev=settings-organize-20270101-v2">
+ <script src="/static/lookup-controls.js?rev=20261206-colunas-v2"></script>
+   <script src="/static/print-agent.js?rev=assistente-coleta-toggle-20270101"></script>

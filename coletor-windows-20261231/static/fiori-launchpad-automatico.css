@@ -500,14 +500,23 @@ html#atual-pecas-ui body #app .automatic-fiori-launchpad .fiori-content.fiori-co
   gap: 0.3rem !important;
   white-space: nowrap !important;
 }
-.automatic-fiori-launchpad .fiori-channels-head .fiori-service-picker .fiori-select {
-  min-width: 6.4rem !important;
-  width: auto !important;
+/* Campo de função padronizado com Período e botões (altura 30px, azul Fiori) */
+#app#app#app#app .automatic-fiori-launchpad .fiori-channels-head .fiori-service-picker select.fiori-select {
+  width: 9.5rem !important;
+  min-width: 0 !important;
+  max-width: 9.5rem !important;
   min-height: 30px !important;
   height: 30px !important;
   padding: 0.15rem 0.35rem !important;
   font-size: 0.68rem !important;
+  font-weight: 700 !important;
   line-height: 1.25 !important;
+  color: #0b5c8f !important;
+  background: #fff !important;
+  border: 1px solid #b8cfe0 !important;
+  border-radius: 4px !important;
+  text-align: left !important;
+  box-shadow: none !important;
 }
 .automatic-fiori-launchpad .fiori-period-picker {
   display: flex !important;

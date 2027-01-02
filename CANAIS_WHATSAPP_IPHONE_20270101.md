@@ -177,3 +177,10 @@
 - Exemplos: 30 dias → **116.565 mensagens** e **R$ 1.385,06**; 7 dias → **18.583 mensagens** e **R$ 108,40**.
 - Verificado no navegador: troca 30 → 7 dias atualiza o texto; sem rolagem/cortes.
 - Patch: `coletor-windows-20261231/canais_whatsapp_mensagem_resumo_20270101.patch`; backup `/home/backups/atualpecas/canais-mensagem-resumo-20270101/`.
+
+## Revisão 21 — rótulo “Selecione”, campo reduzido e padronizado (01/01/2027)
+
+- O rótulo **“Função do atendimento”** foi alterado para **“Selecione”** no cabeçalho da tela de Canais WhatsApp (com `aria-label` “Selecione a função do atendimento”).
+- O campo de seleção foi reduzido de ~205px para **152px (9,5rem)** e padronizado com o seletor de Período e os botões: altura **30px**, fonte **0,68rem (10,88px) em negrito**, cor azul Fiori `#0b5c8f`, borda `#b8cfe0`, raio 4px e mesmo padding.
+- Verificado no navegador: todos os comandos continuam na mesma linha, sem rolagem (`scrollHeight == clientHeight`).
+- Patch: `coletor-windows-20261231/canais_whatsapp_selecione_campo_padronizado_20270101.patch`; backup `/home/backups/atualpecas/canais-selecione-campo-padronizado-20270101/`.

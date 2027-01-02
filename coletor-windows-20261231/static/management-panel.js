@@ -169,7 +169,7 @@
         if (!pages.some(([key]) => key === service)) service = pages[0][0];
         const serviceLabel = pages.find(([key]) => key === service)?.[1] || 'Atendimento automático';
         const options = pages.map(([key, label]) => `<option value="${key}" ${service === key ? 'selected' : ''}>${label}</option>`).join('');
-        const picker = `<div class="fiori-service-picker"><label class="fiori-field-label">Função do atendimento<select class="fiori-select" data-automatic-service onchange="openAutomaticService(this.value)">${options}</select></label></div>`;
+        const picker = `<div class="fiori-service-picker"><label class="fiori-field-label">Selecione<select class="fiori-select" data-automatic-service aria-label="Selecione a função do atendimento" onchange="openAutomaticService(this.value)">${options}</select></label></div>`;
         let body;
         if (service === 'channels') body = '<div class="shell"><section class="card management-channel-card"><iframe title="Gerenciadores WhatsApp" onload="syncChannelPeriod()" src="/painel-operacional/whatsapp-canais?theme=' + (document.body?.dataset.apTheme || 'rose') + '"></iframe></section></div>';
         else if (service === 'categories') body = await window.renderBotCategories();
