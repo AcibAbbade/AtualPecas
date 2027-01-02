@@ -18,3 +18,11 @@
 
 **Backup:** `/home/backups/atualpecas/canais-iphone-20270101/` (`whatsapp_canais_ui.py.before/after`, `fiori-launchpad-automatico.css.before/after`, `index.html.before/after`).
 **Patch:** `coletor-windows-20261231/canais_whatsapp_iphone_20270101.patch`.
+
+## Revisão 2 — iPhones integrados diretamente à tela (01/01/2027)
+
+- **Sem aparência de segunda janela:** o iframe de Canais WhatsApp passou a ser transparente/sem borda/caixa (`body.embedded` transparente, card e shell sem padding/borda/fundo); o conteúdo agora fica diretamente sobre o fundo claro da página de Configurações. As abas internas “Canais e recebedor de pedidos / Auditoria de fallbacks” foram reestilizadas como botões arredondados azuis Fiori.
+- **Espaçamento maior:** grade com `gap: 2.25cqw` (~15px na janela de teste) e padding lateral de `1.5cqw` para não encostar nas bordas/botões laterais.
+- **Moldura mais realista:** gradiente metálico mais contrastado (prata/titânio), anel interno preto, bezel mais fino, ilha dinâmica com lente da câmera, três botões laterais à esquerda (ação + volume) e botão de energia à direita, cantos `14.5% / 7.2%` e sombra externa.
+- **Verificação:** 4 iPhones `150×308px` (proporção 2,06), espaçamento 15px, iframe transparente (`innerBg` transparente) ocupando 700px de largura, `scrollHeight == clientHeight (422)`, nenhum corte/rolagem interna; título e textos legíveis no fundo claro.
+- Backup desta revisão: `/home/backups/atualpecas/canais-iphone-v2-20270101/`; patch `coletor-windows-20261231/canais_whatsapp_iphone_integrado_20270101.patch`.

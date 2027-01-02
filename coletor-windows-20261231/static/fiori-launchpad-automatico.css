@@ -447,3 +447,26 @@ html#atual-pecas-ui body #app .settings-workspace.automatic-fiori-launchpad .man
     height: 460px !important;
   }
 }
+
+
+/* Canais WhatsApp integrado diretamente à tela (sem aparência de segunda janela) */
+html#atual-pecas-ui body #app .settings-workspace.automatic-fiori-launchpad { padding: 6px !important; }
+html#atual-pecas-ui body #app .settings-workspace.automatic-fiori-launchpad .fiori-content {
+  width: 100% !important; max-width: none !important; margin: 0 !important;
+  padding: 0.2rem 0.3rem 0.3rem !important;
+}
+html#atual-pecas-ui body #app .settings-workspace.automatic-fiori-launchpad .fiori-content > .shell {
+  width: 100% !important; max-width: none !important; margin: 0 !important; padding: 0 !important; background: transparent !important;
+}
+html#atual-pecas-ui body #app .settings-workspace.automatic-fiori-launchpad .management-channel-card {
+  width: 100% !important; padding: 0 !important; margin: 0 !important; border: 0 !important; border-radius: 0 !important;
+  box-shadow: none !important; background: transparent !important; overflow: visible !important;
+}
+html#atual-pecas-ui body #app .settings-workspace.automatic-fiori-launchpad .management-channel-card iframe {
+  width: 100% !important; background: transparent !important;
+  height: calc(100dvh - 178px) !important;
+  min-height: 348px !important; max-height: 800px !important;
+}
+@media (max-width: 640px) {
+  html#atual-pecas-ui body #app .settings-workspace.automatic-fiori-launchpad .management-channel-card iframe { height: 500px !important; }
+}
