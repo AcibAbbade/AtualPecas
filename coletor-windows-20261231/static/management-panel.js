@@ -175,12 +175,24 @@
         else if (service === 'categories') body = await window.renderBotCategories();
         else if (service === 'console') body = window.renderBotConsole();
         else body = await views[service]();
-        page = '<div class="fiori-shellbar"><span class="fiori-logo">ATUAL PEÇAS</span><span class="fiori-title">Atendimento Automático</span></div>'
-          + '<div class="fiori-content">'
-          + '<h1 class="fiori-page-title">' + serviceLabel + '</h1>'
-          + '<p class="fiori-page-subtitle">Atendimento automático do WhatsApp.</p>'
-          + picker + body
-          + '</div>';
+        if (service === 'channels') {
+          const channelTabs = '<div class="fiori-channel-tabs" role="tablist" aria-label="Função do atendimento dos canais">'
+            + '<button type="button" data-channel-tab="channels" aria-pressed="true" class="active" onclick="switchChannelPanel(\'channels\',this)">Canais e recebedor de pedidos</button>'
+            + '<button type="button" data-channel-tab="fallbacks" aria-pressed="false" onclick="switchChannelPanel(\'fallbacks\',this)">Auditoria de fallbacks</button>'
+            + '</div>';
+          page = '<div class="fiori-shellbar"><span class="fiori-logo">ATUAL PEÇAS</span><span class="fiori-title">Atendimento Automático</span></div>'
+            + '<div class="fiori-content fiori-content-channels">'
+            + '<div class="fiori-channels-head">' + picker + channelTabs + '</div>'
+            + body
+            + '</div>';
+        } else {
+          page = '<div class="fiori-shellbar"><span class="fiori-logo">ATUAL PEÇAS</span><span class="fiori-title">Atendimento Automático</span></div>'
+            + '<div class="fiori-content">'
+            + '<h1 class="fiori-page-title">' + serviceLabel + '</h1>'
+            + '<p class="fiori-page-subtitle">Atendimento automático do WhatsApp.</p>'
+            + picker + body
+            + '</div>';
+        }
       } else {
         page = await views.settings(settingsTab);
       }
@@ -200,6 +212,18 @@
     if (!automaticPages().some(([id]) => id === key)) return;
     service = key;
     return window.openSettingsTab('automatic');
+  };
+  window.switchChannelPanel = (key, button) => {
+    if (!['channels', 'fallbacks'].includes(key)) return;
+    document.querySelectorAll('.fiori-channel-tabs button[data-channel-tab]').forEach(tab => {
+      const active = tab.dataset.channelTab === key;
+      tab.classList.toggle('active', active);
+      tab.setAttribute('aria-pressed', String(active));
+    });
+    const iframe = document.querySelector('.management-channel-card iframe');
+    if (iframe && iframe.contentWindow && typeof iframe.contentWindow.switchChannelPanel === 'function') {
+      iframe.contentWindow.switchChannelPanel(key);
+    }
   };
   window.openSettingsTab = key => {
     if (automaticRoutes.has(key)) return window.openAutomaticService(automaticRoutes.get(key));

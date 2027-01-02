@@ -1,0 +1,160 @@
+--- a/management-panel.js
++++ b/management-panel.js
+@@ -175,12 +175,24 @@
+         else if (service === 'categories') body = await window.renderBotCategories();
+         else if (service === 'console') body = window.renderBotConsole();
+         else body = await views[service]();
+-        page = '<div class="fiori-shellbar"><span class="fiori-logo">ATUAL PEÇAS</span><span class="fiori-title">Atendimento Automático</span></div>'
+-          + '<div class="fiori-content">'
+-          + '<h1 class="fiori-page-title">' + serviceLabel + '</h1>'
+-          + '<p class="fiori-page-subtitle">Atendimento automático do WhatsApp.</p>'
+-          + picker + body
+-          + '</div>';
++        if (service === 'channels') {
++          const channelTabs = '<div class="fiori-channel-tabs" role="tablist" aria-label="Função do atendimento dos canais">'
++            + '<button type="button" data-channel-tab="channels" aria-pressed="true" class="active" onclick="switchChannelPanel(\'channels\',this)">Canais e recebedor de pedidos</button>'
++            + '<button type="button" data-channel-tab="fallbacks" aria-pressed="false" onclick="switchChannelPanel(\'fallbacks\',this)">Auditoria de fallbacks</button>'
++            + '</div>';
++          page = '<div class="fiori-shellbar"><span class="fiori-logo">ATUAL PEÇAS</span><span class="fiori-title">Atendimento Automático</span></div>'
++            + '<div class="fiori-content fiori-content-channels">'
++            + '<div class="fiori-channels-head">' + picker + channelTabs + '</div>'
++            + body
++            + '</div>';
++        } else {
++          page = '<div class="fiori-shellbar"><span class="fiori-logo">ATUAL PEÇAS</span><span class="fiori-title">Atendimento Automático</span></div>'
++            + '<div class="fiori-content">'
++            + '<h1 class="fiori-page-title">' + serviceLabel + '</h1>'
++            + '<p class="fiori-page-subtitle">Atendimento automático do WhatsApp.</p>'
++            + picker + body
++            + '</div>';
++        }
+       } else {
+         page = await views.settings(settingsTab);
+       }
+@@ -201,6 +213,18 @@
+     service = key;
+     return window.openSettingsTab('automatic');
+   };
++  window.switchChannelPanel = (key, button) => {
++    if (!['channels', 'fallbacks'].includes(key)) return;
++    document.querySelectorAll('.fiori-channel-tabs button[data-channel-tab]').forEach(tab => {
++      const active = tab.dataset.channelTab === key;
++      tab.classList.toggle('active', active);
++      tab.setAttribute('aria-pressed', String(active));
++    });
++    const iframe = document.querySelector('.management-channel-card iframe');
++    if (iframe && iframe.contentWindow && typeof iframe.contentWindow.switchChannelPanel === 'function') {
++      iframe.contentWindow.switchChannelPanel(key);
++    }
++  };
+   window.openSettingsTab = key => {
+     if (automaticRoutes.has(key)) return window.openAutomaticService(automaticRoutes.get(key));
+     if (!settingsTabs().some(([tab]) => tab === key)) return;
+--- a/fiori-launchpad-automatico.css
++++ b/fiori-launchpad-automatico.css
+@@ -470,3 +470,76 @@
+ @media (max-width: 640px) {
+   html#atual-pecas-ui body #app .settings-workspace.automatic-fiori-launchpad .management-channel-card iframe { height: 500px !important; }
+ }
++
++
++/* Canais WhatsApp: cabeçalho compacto com seletor + botões de função na mesma linha */
++html#atual-pecas-ui body #app .automatic-fiori-launchpad .fiori-content.fiori-content-channels {
++  display: flex !important;
++  flex-direction: column !important;
++  align-items: stretch !important;
++  gap: 0 !important;
++  padding: 0.25rem 0.5rem 0.3rem !important;
++}
++.automatic-fiori-launchpad .fiori-channels-head {
++  display: flex;
++  align-items: center;
++  gap: 0.6rem;
++  flex-wrap: nowrap;
++  margin: 0 0 0.2rem;
++  width: 100%;
++}
++.automatic-fiori-launchpad .fiori-channels-head .fiori-service-picker {
++  margin: 0 !important;
++  max-width: none !important;
++  flex: 0 0 auto;
++  grid-column: auto !important;
++  grid-row: auto !important;
++}
++.automatic-fiori-launchpad .fiori-channels-head .fiori-service-picker .fiori-field-label {
++  font-size: 0.62rem !important;
++  gap: 0.35rem !important;
++}
++.automatic-fiori-launchpad .fiori-channels-head .fiori-service-picker .fiori-select {
++  min-width: 8rem !important;
++  width: auto !important;
++  min-height: 30px !important;
++  height: 30px !important;
++  padding: 0.2rem 0.45rem !important;
++  font-size: 0.72rem !important;
++  line-height: 1.25 !important;
++}
++html#atual-pecas-ui body #app .automatic-fiori-launchpad .fiori-channel-tabs {
++  display: flex !important;
++  align-items: center !important;
++  justify-content: flex-end !important;
++  gap: 0.35rem !important;
++  flex: 1 1 auto !important;
++  flex-wrap: nowrap !important;
++  min-width: 0 !important;
++}
++html#atual-pecas-ui body #app .automatic-fiori-launchpad .fiori-channel-tabs button {
++  font-family: inherit !important;
++  font-size: 0.62rem !important;
++  font-weight: 700 !important;
++  line-height: 1.1 !important;
++  padding: 0.28rem 0.6rem !important;
++  min-height: 26px !important;
++  border: 1px solid #b8cfe0 !important;
++  border-radius: 16px !important;
++  background: #fff !important;
++  color: #0b5c8f !important;
++  box-shadow: none !important;
++  cursor: pointer !important;
++  white-space: nowrap !important;
++  width: auto !important;
++}
++html#atual-pecas-ui body #app .automatic-fiori-launchpad .fiori-channel-tabs button[aria-pressed="true"],
++html#atual-pecas-ui body #app .automatic-fiori-launchpad .fiori-channel-tabs button.active {
++  background: #0070b8 !important;
++  color: #fff !important;
++  border-color: #0070b8 !important;
++}
++@media (max-width: 640px) {
++  .automatic-fiori-launchpad .fiori-channels-head { flex-wrap: wrap; }
++  html#atual-pecas-ui body #app .automatic-fiori-launchpad .fiori-channel-tabs { justify-content: flex-start !important; flex-wrap: wrap !important; }
++}
+--- a/whatsapp_canais_ui.py
++++ b/whatsapp_canais_ui.py
+@@ -370,7 +370,7 @@
+ body.embedded .receiver-pairing{font-size:.9cqw}
+ body.embedded .receiver-pairing img{max-width:9cqw;margin:.5cqw auto 0;padding:.3cqw}
+ body.embedded .atualizado{margin:.1rem .45rem .35rem;font-size:.68rem;color:#4b555c}
+-body.embedded .channel-tabs{margin:0 .45rem .4rem;gap:.4rem;border-bottom:0;background:transparent;padding:0}
++body.embedded .channel-tabs{display:none}
+ body.embedded .channel-tabs button{min-height:1.7rem;font-size:.68rem;padding:.15rem .9rem;border:1px solid #b8cfe0;border-radius:16px;background:#fff;color:#0b5c8f;box-shadow:none}
+ body.embedded .channel-tabs button[aria-pressed="true"]{background:#0070b8;color:#fff;border-color:#0070b8}
+ body.embedded section.fallback{margin-block:0 .4rem;padding:.5rem}
+@@ -399,7 +399,7 @@
+ </style><link rel="stylesheet" href="static/panel-notice.css?rev=1"><script src="static/panel-notice.js?rev=1"></script></head><body><div id="toast" class="toast" hidden><span role="status" aria-live="polite"></span><button type="button">Fechar</button></div>
+ <header><h1>Configurações e informações do atendimento dos canais por WhatsApp</h1></header>
+ <p class="atualizado" id="atualizado">Consultando contagens reais…</p>
+-<nav class="channel-tabs" aria-label="Funções do atendimento"><button type="button" aria-pressed="true" onclick="switchChannelPanel('channels',this)">Canais e recebedor de pedidos</button><button type="button" aria-pressed="false" onclick="switchChannelPanel('fallbacks',this)">Auditoria de fallbacks</button></nav>
++<nav class="channel-tabs" aria-label="Funções do atendimento"><button type="button" data-channel-panel="channels" aria-pressed="true" onclick="switchChannelPanel('channels',this)">Canais e recebedor de pedidos</button><button type="button" data-channel-panel="fallbacks" aria-pressed="false" onclick="switchChannelPanel('fallbacks',this)">Auditoria de fallbacks</button></nav>
+ <section class="channel-panel" data-channel-panel="channels"><div class="wrap" id="phones"></div></section>
+ <section class="channel-panel fallback" data-channel-panel="fallbacks" hidden><h2>Auditoria de fallbacks <span class="fallback-tools"><button type="button" onclick="abrirGestaoFallbacks()">Gerir respostas do bot</button><button class="limpar" onclick="limparFallbacks()">Limpar</button></span></h2>
+ <label>Buscar nos fallbacks recentes <input id="fallback-search" type="search" oninput="renderFallbacks()" placeholder="Gatilho, canal ou número"></label>
+@@ -412,7 +412,7 @@
+ ];
+ function switchChannelPanel(name,button){
+  document.querySelectorAll('[data-channel-panel]').forEach(panel=>panel.hidden=panel.dataset.channelPanel!==name);
+- document.querySelectorAll('.channel-tabs button').forEach(tab=>tab.setAttribute('aria-pressed',String(tab===button)));
++ document.querySelectorAll('.channel-tabs button').forEach(tab=>tab.setAttribute('aria-pressed',String(button?tab===button:tab.dataset.channelPanel===name)));
+ }
+ function abrirGestaoFallbacks(){
+  if(window.parent!==window&&typeof window.parent.openAutomaticService==='function')window.parent.openAutomaticService('bot');

@@ -138,3 +138,11 @@
 - Título da página: nome da função (ex.: **“Canais WhatsApp”** / “Painel e respostas”), sem repetição.
 - Ocultação de títulos internos repetidos ajustada para continuar funcionando com o novo título do topo.
 - Patch: `coletor-windows-20261231/canais_whatsapp_cabecalho_sem_redundancia_20270101.patch`; backup `/home/backups/atualpecas/canais-cabecalho-sem-redundancia-20270101/`.
+
+## Revisão 17 — remover títulos redundantes e botões de função na mesma linha (01/01/2027)
+
+- Na tela Canais WhatsApp foram removidos o título “Canais WhatsApp” e o subtítulo “Atendimento automático do WhatsApp.” (ficam apenas a barra Fiori “ATUAL PEÇAS · Atendimento Automático” e a linha de controles).
+- Os botões de função **“Canais e recebedor de pedidos”** e **“Auditoria de fallbacks”** foram movidos para o cabeçalho da página, na **mesma linha** de “Função do atendimento” (estilo pílula azul Fiori, com alternância funcionando via iframe).
+- As abas internas duplicadas do iframe foram ocultadas no modo embutido; seletor compactado (8rem) para caber tudo na mesma linha sem quebra e sem corte de texto.
+- Verificado no navegador: seletor e botões em `y=152/156`, alternância para “Auditoria de fallbacks” funcionando; títulos removidos; layout sem rolagem.
+- Patch: `coletor-windows-20261231/canais_whatsapp_cabecalho_botoes_linha_20270101.patch`; backup `/home/backups/atualpecas/canais-cabecalho-botoes-linha-20270101/`.

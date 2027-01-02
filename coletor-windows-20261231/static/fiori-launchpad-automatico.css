@@ -470,3 +470,76 @@ html#atual-pecas-ui body #app .settings-workspace.automatic-fiori-launchpad .man
 @media (max-width: 640px) {
   html#atual-pecas-ui body #app .settings-workspace.automatic-fiori-launchpad .management-channel-card iframe { height: 500px !important; }
 }
+
+
+/* Canais WhatsApp: cabeçalho compacto com seletor + botões de função na mesma linha */
+html#atual-pecas-ui body #app .automatic-fiori-launchpad .fiori-content.fiori-content-channels {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  gap: 0 !important;
+  padding: 0.25rem 0.5rem 0.3rem !important;
+}
+.automatic-fiori-launchpad .fiori-channels-head {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: nowrap;
+  margin: 0 0 0.2rem;
+  width: 100%;
+}
+.automatic-fiori-launchpad .fiori-channels-head .fiori-service-picker {
+  margin: 0 !important;
+  max-width: none !important;
+  flex: 0 0 auto;
+  grid-column: auto !important;
+  grid-row: auto !important;
+}
+.automatic-fiori-launchpad .fiori-channels-head .fiori-service-picker .fiori-field-label {
+  font-size: 0.62rem !important;
+  gap: 0.35rem !important;
+}
+.automatic-fiori-launchpad .fiori-channels-head .fiori-service-picker .fiori-select {
+  min-width: 8rem !important;
+  width: auto !important;
+  min-height: 30px !important;
+  height: 30px !important;
+  padding: 0.2rem 0.45rem !important;
+  font-size: 0.72rem !important;
+  line-height: 1.25 !important;
+}
+html#atual-pecas-ui body #app .automatic-fiori-launchpad .fiori-channel-tabs {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  gap: 0.35rem !important;
+  flex: 1 1 auto !important;
+  flex-wrap: nowrap !important;
+  min-width: 0 !important;
+}
+html#atual-pecas-ui body #app .automatic-fiori-launchpad .fiori-channel-tabs button {
+  font-family: inherit !important;
+  font-size: 0.62rem !important;
+  font-weight: 700 !important;
+  line-height: 1.1 !important;
+  padding: 0.28rem 0.6rem !important;
+  min-height: 26px !important;
+  border: 1px solid #b8cfe0 !important;
+  border-radius: 16px !important;
+  background: #fff !important;
+  color: #0b5c8f !important;
+  box-shadow: none !important;
+  cursor: pointer !important;
+  white-space: nowrap !important;
+  width: auto !important;
+}
+html#atual-pecas-ui body #app .automatic-fiori-launchpad .fiori-channel-tabs button[aria-pressed="true"],
+html#atual-pecas-ui body #app .automatic-fiori-launchpad .fiori-channel-tabs button.active {
+  background: #0070b8 !important;
+  color: #fff !important;
+  border-color: #0070b8 !important;
+}
+@media (max-width: 640px) {
+  .automatic-fiori-launchpad .fiori-channels-head { flex-wrap: wrap; }
+  html#atual-pecas-ui body #app .automatic-fiori-launchpad .fiori-channel-tabs { justify-content: flex-start !important; flex-wrap: wrap !important; }
+}
