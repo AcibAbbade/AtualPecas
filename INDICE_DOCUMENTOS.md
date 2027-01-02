@@ -32,7 +32,7 @@
 | `AJUSTE_BARRA_PAGAMENTO_BALCAO_20270102.md` | Tela de vendas/balcão: barra cinza “Pagamento do balcão” compactada, campos (Vendedor, Pagamento, Recebido, Crédito, Crédito usado) em uma linha com o mesmo tamanho, cache-busting, backup e rollback |
 | `LOGS_IMPRESSAO_20270101.md` | Gerador de logs de impressão (cliente encontrado S/N, operador atualizou S/N, impressão concluída S/N, data/hora, pedido, impressora/estação, vias, job, detalhes), exportação CSV/TXT/JSON, limpeza manual e retenção automática configurável |
 | `CHANGELOG.md` | Histórico versionado das releases (SemVer); `[1.1.0]` consolidada em 01/01/2027 |
-| `VERSION` | Versão atual do repositório/release (`1.4.2`) |
+| `VERSION` | Versão atual do repositório/release (`1.4.3`) |
 | `RELATORIO_RELEASE_20270101.md` | Relatório completo da release v1.1.0: todas as alterações, método adotado, prevenção de falhas, rollback e anexo de commits |
 | `coletor-windows-20261231/MANIFEST_SHA256.txt` | Manifesto SHA-256 dos fontes/documentos para conferência na recuperação |
 | `MEMORIA_ATUALPECAS_20261231.md` | Memória consolidada do projeto em 31/12/2026 (ambiente, bot, impressão, pendências) |

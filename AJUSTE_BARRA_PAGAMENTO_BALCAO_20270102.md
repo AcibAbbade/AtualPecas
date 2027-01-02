@@ -2,7 +2,14 @@
 
 **Escopo:** somente tela de vendas/balcão do painel (`atual-pecas-basic-panel-primary-1`, arquivos estáticos `sales-workbench.js`, `uniform-fields.css` e `index.html`). Sem alteração de backend, banco ou bot-api.
 
-## O que foi ajustado (revisão final v3 — 02/01/2027)
+## Revisão final v5 — títulos dentro dos campos e altura igual aos botões (02/01/2027)
+- Os **títulos agora ficam dentro dos próprios controles**: o select de vendedor mostra **Vendedor** (em vez de “Escolha”), o de pagamento mostra **Pagamento** (em vez de “Escolha”); os condicionais mostram **Recebido R$**, **Crédito** e **Crédito usado** como placeholder/primeira opção.
+- As duas caixas de lista suspensa (e os demais controles condicionais) têm **38 px de altura**, exatamente a mesma altura do botão **Cancelar** e dos demais botões.
+- **Todos os botões** (Cancelar, Salvar, Finalizar e imprimir) e todos os campos são padronizados em largura e altura pela grade da barra (`grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr)`): padrão 5 itens com ~73,9 × 38 px; com Dinheiro 6 itens com ~60,8 × 38 px; sem overflow.
+- Layout final em `uniform-fields.css` v4/v5 (sobrescrevendo as revisões anteriores) e `sales-workbench.js` com `<option>` iniciais Vendedor/Pagamento/Crédito, `placeholder` nos campos numéricos e `aria-label` nos controles; labels `<span>` ficam ocultas visualmente (`display:none`).
+- Cache-busting final: `uniform-fields.css?rev=20270102-barra-pagamento-v5` e `sales-workbench.js?rev=20270102-barra-pagamento-v4`.
+
+## O que foi ajustado (revisão v3 — 02/01/2027)
 - A barra cinza **Pagamento do balcão** (fieldset `.sales-payment-fields`) agora reúne **todos os controles** (campos e ações) em uma única linha:
   - **Vendedor**, **Pagamento**, **Cancelar**, **Salvar** e **Finalizar e imprimir** dentro da mesma barra cinza; quando aparecem condicionais, **Recebido R$**, **Crédito** e **Crédito usado** também entram nela;
   - todos com **exatamente a mesma largura e altura** (`flex: 1 1 0`, `width: auto`, `min-width: 0`, `height: 38px`, mesmo padding/border) — na tela atual cada item mede ~74 × 38 px (5 itens) e ~61 × 38 px (6 itens com Dinheiro), sem overflow;

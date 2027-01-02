@@ -3,6 +3,13 @@
 Formato inspirado em Keep a Changelog e Versionamento Semântico (SemVer).
 Escopo deste changelog: painel operacional (`atual-pecas-basic`), atendimento automático (Canais WhatsApp/WA4) e coletor de impressão.
 
+## [1.4.3] - 2027-01-02
+
+### Changed
+- **Vendas/balcão — barra “Pagamento do balcão” (ajuste final):** os títulos **Vendedor** e **Pagamento** agora ficam dentro dos próprios selects (no lugar de “Escolha”); condicionais usam placeholders/opções **Recebido R$**, **Crédito** e **Crédito usado**. Todas as caixas de lista suspensa e demais controles ficam com **38 px de altura**, a mesma altura do botão **Cancelar**.
+- **Botões padronizados:** Cancelar, Salvar e Finalizar e imprimir (e todos os campos) usam a mesma largura e altura dentro da grade da barra (padrão ~73,9 × 38 px; com Dinheiro ~60,8 × 38 px), sem overflow horizontal; fontes 9 px/8 px conforme quantidade de campos.
+- Cache-busting: `uniform-fields.css?rev=20270102-barra-pagamento-v5` e `sales-workbench.js?rev=20270102-barra-pagamento-v4`; backup `barra-pagamento-balcao-v5-20270102`; documentação `AJUSTE_BARRA_PAGAMENTO_BALCAO_20270102.md` atualizada; patch regenerado.
+
 ## [1.4.2] - 2027-01-02
 
 ### Changed

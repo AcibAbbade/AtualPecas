@@ -1073,18 +1073,18 @@ function salesDirectPrintFields(draft, actionsMarkup = '') {
   const option = (label, value, selected) => `<option value="${esc(value)}" ${selected === value ? 'selected' : ''}>${esc(label)}</option>`;
   return `<fieldset class="toolbar sales-payment-fields">
     <legend>Pagamento do balcão</legend>
-    <label><span>Vendedor</span><select class="input" onchange="setSalesDirectPayment('seller_id', this.value)">
-      ${option('Escolha', '', payment.seller_id || '')}${staff.map(person => option(person.display_name, String(person.id), payment.seller_id)).join('')}
+    <label><span>Vendedor</span><select class="input" aria-label="Vendedor" onchange="setSalesDirectPayment('seller_id', this.value)">
+      ${option('Vendedor', '', payment.seller_id || '')}${staff.map(person => option(person.display_name, String(person.id), payment.seller_id)).join('')}
     </select></label>
-    <label><span>Pagamento</span><select class="input" onchange="setSalesDirectPayment('payment_method', this.value, true)">
-      ${option('Escolha', '', payment.payment_method || '')}${option('Pix', 'pix', payment.payment_method)}
+    <label><span>Pagamento</span><select class="input" aria-label="Pagamento" onchange="setSalesDirectPayment('payment_method', this.value, true)">
+      ${option('Pagamento', '', payment.payment_method || '')}${option('Pix', 'pix', payment.payment_method)}
       ${option('Dinheiro', 'dinheiro', payment.payment_method)}${draft.customer?.has_credit ? option('Crédito', 'credito', payment.payment_method) : ''}
     </select></label>
-    ${payment.payment_method === 'dinheiro' ? `<label><span>Recebido R$</span><input class="input" type="number" min="0" step="0.01" value="${esc(payment.cash_received || '')}" oninput="setSalesDirectPayment('cash_received', this.value)"></label>` : ''}
-    ${draft.customer?.has_credit ? `<label><span>Crédito</span><select class="input" onchange="setSalesDirectPayment('credit_decision', this.value, true)">
-      ${option('Escolha', '', payment.credit_decision || '')}${option('Usar', 'usar', payment.credit_decision)}${option('Recusado', 'recusado', payment.credit_decision)}
+    ${payment.payment_method === 'dinheiro' ? `<label><span>Recebido R$</span><input class="input" aria-label="Recebido em R$" placeholder="Recebido R$" type="number" min="0" step="0.01" value="${esc(payment.cash_received || '')}" oninput="setSalesDirectPayment('cash_received', this.value)"></label>` : ''}
+    ${draft.customer?.has_credit ? `<label><span>Crédito</span><select class="input" aria-label="Crédito" onchange="setSalesDirectPayment('credit_decision', this.value, true)">
+      ${option('Crédito', '', payment.credit_decision || '')}${option('Usar', 'usar', payment.credit_decision)}${option('Recusado', 'recusado', payment.credit_decision)}
     </select></label>` : ''}
-    ${draft.customer?.has_credit && payment.credit_decision === 'usar' ? `<label><span>Crédito usado</span><input class="input" type="number" min="0.01" step="0.01" value="${esc(payment.credit_used || '')}" oninput="setSalesDirectPayment('credit_used', this.value)"></label>` : ''}
+    ${draft.customer?.has_credit && payment.credit_decision === 'usar' ? `<label><span>Crédito usado</span><input class="input" aria-label="Crédito usado em R$" placeholder="Crédito usado" type="number" min="0.01" step="0.01" value="${esc(payment.credit_used || '')}" oninput="setSalesDirectPayment('credit_used', this.value)"></label>` : ''}
     ${actionsMarkup}
   </fieldset>`;
 }
