@@ -236,3 +236,10 @@
 - Adicionado **espaço de 4 linhas na parte superior dos iPhones** (`padding-top: calc(.5cqw + 4em)` = 60,98px), fazendo os 4 aparelhos descerem (`phoneTop=61px`); em iframes com altura ≤560px há regra compacta para continuar sem rolagem.
 - Verificado no navegador (1116×934): `outerScroll=[]`, `innerScroll=[]`, `innerDoc=[714,714]`, 4 iPhones sem clipping; texto centralizado abaixo dos aparelhos.
 - Patch: `coletor-windows-20261231/canais_whatsapp_texto_espacado_20270102.patch`; backup `/home/backups/atualpecas/canais-texto-espacado-20270102/`.
+
+## Revisão 28 — espaço entre os iPhones e o resumo (02/01/2027)
+
+- Aumentado o espaço acima do bloco de resumo/explicação: `margin-top` de `.atualizado` de `.2rem` para **`1.5rem`** (~24px), somado ao padding inferior do grid; distância da base dos iPhones ao topo do resumo passou de ~10px para **31px**.
+- Em iframe com altura ≤560px a margem superior fica compacta (`.15rem`) para manter a regra sem rolagem.
+- Verificado no navegador (1116×934): `phoneBottom=524`, `atTop=555`, `gap=31px`; `outerScrollables=0`, `innerScrollables=0`, `innerDoc=[714,714]`, sem clipping.
+- Patch: `coletor-windows-20261231/canais_whatsapp_espaco_resumo_20270102.patch`; backup `/home/backups/atualpecas/canais-espaco-resumo-20270102/`.

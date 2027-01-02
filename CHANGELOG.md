@@ -3,6 +3,13 @@
 Formato inspirado em Keep a Changelog e Versionamento Semântico (SemVer).
 Escopo deste changelog: painel operacional (`atual-pecas-basic`), atendimento automático (Canais WhatsApp/WA4) e coletor de impressão.
 
+## [1.2.5] - 2027-01-02
+
+### Fixed
+- Aumentado o espaço entre a base dos 4 iPhones e a mensagem-resumo (`margin-top: 1.5rem` em `.atualizado`), evitando o texto “grudado” nos aparelhos; distância medida passou de ~10px para **31px**.
+- Mantida a regra compacta para iframe ≤560px e a ausência de barras de rolagem/clipping.
+- Documentação revisão 28; patch `canais_whatsapp_espaco_resumo_20270102.patch`; backup `/home/backups/atualpecas/canais-espaco-resumo-20270102/`.
+
 ## [1.2.4] - 2027-01-02
 
 ### Changed

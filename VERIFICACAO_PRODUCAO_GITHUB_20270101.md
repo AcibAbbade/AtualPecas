@@ -6,7 +6,7 @@ Todos os arquivos abaixo foram extraídos do container `atual-pecas-basic-panel-
 |---|---|---|---|
 | `coletor-windows-20261231/print_agent.py` | `/app/app/print_agent.py` | `8e58f5ff967b3ef69399e840c4de825d7348c4e77838326ebd2559811a4b5505` | MATCH |
 | `coletor-windows-20261231/main.py` | `/app/app/main.py` | `fddc2799c5363171fbfa73fe4b5ccf6c2355ec7471c2bbf3a34f53674a365426` | MATCH |
-| `coletor-windows-20261231/whatsapp_canais_ui.py` | `/app/app/whatsapp_canais_ui.py` | `e8876f754701f6f3adbdad986248ea1a88037bf95097c0bf93613d84d2a49a3a` | MATCH |
+| `coletor-windows-20261231/whatsapp_canais_ui.py` | `/app/app/whatsapp_canais_ui.py` | `d7bb6040c4708a0a0c8485346098c070ab6b7a090fea32db39926584d95b6cc4` | MATCH |
 | `coletor-windows-20261231/windows_collector.py` | `/app/app/windows_collector.py` | `e5368b8a8f2c50cd038a0ab5f6c1d510aee7868ad775924f1adbe93a777ba27e` | MATCH |
 | `coletor-windows-20261231/static/print-agent.js` | `/app/app/static/print-agent.js` | `8b11ac539cb34813387d6b9edd3db29b6637865cf4efa73ff24513738e098c38` | MATCH |
 | `coletor-windows-20261231/static/print-agent-windows.ps1` | `/app/app/static/print-agent-windows.ps1` | `1f5fa62a749752a4e97ecd3a7d18dbb695a60a296de6c2200ecc31409a73a02c` | MATCH |
