@@ -2512,6 +2512,7 @@ class CustomerReturnIn(BaseModel):
     credit_consent: str | None = Field(default=None, min_length=5, max_length=500)
     credit_request_id: UUID | None = None
     expected_refund: Decimal | None = Field(default=None, gt=0, max_digits=14, decimal_places=2)
+    expected_charge: Decimal | None = Field(default=None, gt=0, max_digits=14, decimal_places=2)
     return_type: Literal["devolucao", "troca"]
     seller_id: UUID | None = None
     exchange_resolution: Literal["cash_refund", "same_product", "different_product_credit"] | None = None
@@ -2523,6 +2524,8 @@ class CustomerReturnIn(BaseModel):
     screen_film_returned: bool | None = None
     film_product_id: UUID | None = None
     film_charge: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=2)
+    difference_payment_confirmed: bool = False
+    difference_payment_method: Literal["pix", "dinheiro", "cartao"] | None = None
     # Accepted for older clients, but visual reminders are not submitted or persisted as a checklist.
     triage_checks: dict[str, bool] = Field(default_factory=dict)
     reason: str = Field(min_length=2, max_length=2000)
@@ -2566,6 +2569,7 @@ class SystemRequirementIn(BaseModel):
 
 class CustomerReturnRefundSettingsIn(BaseModel):
     refund_requires_manager_approval: bool
+    screen_film_charge_default: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=2)
 
 
 class CatalogSourceSettingsIn(BaseModel):
@@ -2602,13 +2606,36 @@ def calculate_return_refund_amount(
 
 
 def requires_screen_film(category_name: str | None, product_name: str | None) -> bool:
-    text = f"{category_name or ''} {product_name or ''}"
-    return bool(re.search(r"\b(telas?|front(?:al|ais)|displays?|lcd)\b", text, re.IGNORECASE))
+    category = str(category_name or "")
+    name = str(product_name or "")
+    if is_screen_protector(category, name):
+        return False
+    camera_context = re.search(r"\b(c[âa]meras?|lentes?)\b", category, re.IGNORECASE)
+    if camera_context:
+        return bool(re.search(r"\b(telas?|displays?|lcd)\b", category, re.IGNORECASE))
+    if re.search(r"\b(telas?|front(?:al|ais)|displays?|lcd)\b", category, re.IGNORECASE):
+        return True
+    if re.search(r"\b(c[âa]meras?|lentes?)\b", name, re.IGNORECASE):
+        return False
+    return bool(re.search(r"\b(telas?|front(?:al|ais)|displays?|lcd)\b", name, re.IGNORECASE))
 
 
 def is_screen_protector(category_name: str | None, product_name: str | None) -> bool:
-    text = f"{category_name or ''} {product_name or ''}"
-    return bool(re.search(r"\b(pel[ií]culas?|protetor(?:a)?s?\s+de\s+tela)\b", text, re.IGNORECASE))
+    category = str(category_name or "")
+    name = str(product_name or "")
+    pattern = r"\b(pel[ií]culas?|protetor(?:a)?s?\s+de\s+tela)\b"
+    if re.search(pattern, category, re.IGNORECASE):
+        return True
+    if re.search(r"\b(telas?|front(?:al|ais)|displays?|lcd)\b", category, re.IGNORECASE):
+        return False
+    return bool(re.search(pattern, name, re.IGNORECASE))
+
+
+def return_cash_due(return_type: str, exchange_resolution: str | None, financial_difference: Any) -> Decimal:
+    """Positive amount the store still owes in cash after film deductions."""
+    if return_type != "devolucao" and exchange_resolution not in {"cash_refund", "different_product_credit"}:
+        return Decimal("0")
+    return max(-Decimal(str(financial_difference or 0)), Decimal("0"))
 
 
 BRAZIL_TZ = ZoneInfo("America/Sao_Paulo")
@@ -8688,6 +8715,7 @@ def create_customer_return(payload: CustomerReturnIn, request: Request):
     if not reason:
         raise HTTPException(status_code=422, detail="Informe o motivo da devolução ou troca")
     with db() as conn:
+        actor = _return_refund_actor_name(request)
         seller = _active_sales_staff(conn,payload.seller_id)
         if not seller:
             raise HTTPException(status_code=422,detail='Selecione um vendedor ativo')
@@ -8780,8 +8808,8 @@ def create_customer_return(payload: CustomerReturnIn, request: Request):
                 if available_quantity < payload.quantity:
                     raise HTTPException(status_code=409, detail=f"Não há saldo livre suficiente de {replacement['name']} para a troca. Converse com o cliente; se ele aceitar receber o valor pago, selecione devolução em dinheiro.")
             elif exchange_resolution == "different_product_credit":
-                if not item["credit_eligible"] or not payload.replacement_product_id:
-                    raise HTTPException(status_code=422, detail="A troca por outra peça exige um pedido elegível e uma peça substituta")
+                if not payload.replacement_product_id:
+                    raise HTTPException(status_code=422, detail="Selecione a peça substituta para a troca por outro modelo")
                 if payload.replacement_product_id == item["product_id"]:
                     raise HTTPException(status_code=422, detail="Use a troca pela mesma peça para o produto original")
                 replacement = conn.execute(
@@ -8814,7 +8842,7 @@ def create_customer_return(payload: CustomerReturnIn, request: Request):
         film_name = None
         if needs_film:
             if payload.screen_film_returned is None:
-                raise HTTPException(status_code=422, detail="Confirme se a película enviada com a tela foi devolvida")
+                raise HTTPException(status_code=422, detail="Confirme se o cliente devolveu a película")
             if not payload.screen_film_returned:
                 if payload.film_product_id:
                     film = conn.execute(
@@ -8828,15 +8856,15 @@ def create_customer_return(payload: CustomerReturnIn, request: Request):
                     if not is_screen_protector(film.get("category_name"), film["name"]):
                         raise HTTPException(status_code=422, detail="Selecione um produto cadastrado como película")
                     if payload.film_charge is not None and payload.film_charge <= 0:
-                        raise HTTPException(status_code=422, detail="Informe um desconto positivo para a película")
+                        raise HTTPException(status_code=422, detail="Informe um valor positivo para a película")
                     film_price = payload.film_charge if payload.film_charge is not None else film["price"]
                     film_name = film["name"]
                 elif payload.film_charge is not None and payload.film_charge > 0:
                     film_price, film_name = payload.film_charge, "Película (valor confirmado manualmente)"
                 else:
-                    raise HTTPException(status_code=422, detail="Selecione uma película cadastrada ou informe o valor atual confirmado")
+                    raise HTTPException(status_code=422, detail="Informe o valor da película não devolvida")
         elif payload.screen_film_returned is not None or payload.film_product_id or payload.film_charge is not None:
-            raise HTTPException(status_code=422, detail="A pergunta sobre película só se aplica à devolução de tela")
+            raise HTTPException(status_code=422, detail="A pergunta sobre película só se aplica à devolução ou troca de tela")
 
         # A warranty exchange for the same SKU never recalculates against the
         # current catalog price. The customer receives the same item and owes
@@ -8849,16 +8877,36 @@ def create_customer_return(payload: CustomerReturnIn, request: Request):
         film_total, financial_difference = calculate_return_difference(
             payload.quantity, paid_price, replacement_price, film_price
         )
-        if exchange_resolution == "different_product_credit" and financial_difference >= 0:
-            raise HTTPException(status_code=422, detail="A troca por outra peça exige diferença positiva para o cliente")
+        if payload.return_type == "devolucao" and financial_difference > 0:
+            raise HTTPException(status_code=422, detail="O valor da película não pode ultrapassar o valor pago na devolução")
         if payload.expected_refund is not None and payload.expected_refund != -financial_difference:
             raise HTTPException(status_code=409, detail="O valor a devolver mudou. Atualize a compra e confira a diferença novamente.")
+        if payload.expected_charge is not None and payload.expected_charge != financial_difference:
+            raise HTTPException(status_code=409, detail="O valor da diferença mudou. Atualize a compra e confira o valor novamente.")
+        customer_payment_due = payload.return_type == "troca" and financial_difference > 0
+        if customer_payment_due:
+            if not payload.difference_payment_confirmed or payload.difference_payment_method not in {"pix", "dinheiro", "cartao"}:
+                raise HTTPException(status_code=422, detail="Confirme o recebimento da diferença e a forma de pagamento antes de concluir a troca")
+            payment_method = payload.difference_payment_method
+            payment_confirmed_at = datetime.now(timezone.utc)
+            payment_confirmed_by = actor or seller["display_name"]
+        else:
+            payment_method = None
+            payment_confirmed_at = None
+            payment_confirmed_by = None
         consent = payload.credit_consent.strip() if payload.credit_consent else None
         if payload.credit_consent is not None and (
             not consent or len(consent) < 5 or not item["credit_eligible"]
             or exchange_resolution not in {"cash_refund", "different_product_credit"} or financial_difference >= 0
         ):
             raise HTTPException(status_code=422, detail="Crédito exige pedido elegível, reembolso positivo em espécie e escolha expressa do cliente")
+        if needs_film and not payload.screen_film_returned and film_price > 0:
+            conn.execute(
+                """UPDATE panel_return_settings
+                   SET screen_film_charge_default=%s,updated_at=now(),updated_by=%s
+                   WHERE singleton=TRUE""",
+                (film_price, payment_confirmed_by if customer_payment_due else (actor or seller["display_name"])),
+            )
         row = conn.execute(
             """INSERT INTO customer_returns(
                  return_type,customer_id,customer_name_snapshot,customer_phone_snapshot,customer_commercial_name_snapshot,
@@ -8868,8 +8916,9 @@ def create_customer_return(payload: CustomerReturnIn, request: Request):
                  replacement_product_id,replacement_product_name_snapshot,replacement_unit_price_snapshot,
                  screen_film_required,screen_film_returned,film_product_id,film_name_snapshot,film_charge_snapshot,
                  financial_difference_snapshot,reason,triage_checks,triage_completed_at,
-                 exchange_resolution,exchange_supplier_id,exchange_supplier_name_snapshot)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,NULL,%s,%s,%s)
+                 exchange_resolution,exchange_supplier_id,exchange_supplier_name_snapshot,
+                 difference_payment_method,difference_payment_confirmed_at,difference_payment_confirmed_by)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,NULL,%s,%s,%s,%s,%s,%s)
                RETURNING *""",
             (payload.return_type,item["customer_id"],item["customer_name_snapshot"],item["customer_phone_snapshot"],
              item["customer_commercial_name_snapshot"] or item["commercial_name"],item["order_id"],item["id"],
@@ -8880,13 +8929,16 @@ def create_customer_return(payload: CustomerReturnIn, request: Request):
              replacement_price if replacement else None,needs_film,payload.screen_film_returned if needs_film else None,
              payload.film_product_id if film_name and payload.film_product_id else None,film_name,film_total,
              financial_difference,reason,json.dumps({}, ensure_ascii=False),exchange_resolution,
-             exchange_supplier["id"] if exchange_supplier else None,exchange_supplier["name"] if exchange_supplier else None),
+             exchange_supplier["id"] if exchange_supplier else None,exchange_supplier["name"] if exchange_supplier else None,
+             payment_method,payment_confirmed_at,payment_confirmed_by),
         ).fetchone()
         conn.execute("INSERT INTO customer_return_sellers(return_id,seller_id,seller_name_snapshot) VALUES (%s,%s,%s)",
                      (str(row['id']),str(seller['id']),seller['display_name']))
-        actor = _return_refund_actor_name(request)
         stock_effect = _apply_customer_return_stock_effect(conn, row, actor)
         resolution = "Processo registrado no balcão; estoque atualizado automaticamente"
+        if customer_payment_due:
+            method_labels = {"pix": "Pix", "dinheiro": "Dinheiro", "cartao": "Cartão"}
+            resolution = f"{resolution} · Diferença de R$ {financial_difference:.2f} recebida via {method_labels[payment_method]}"
         row = conn.execute(
             """UPDATE customer_returns
                SET status='aprovada',resolution=%s,stock_effect_applied_at=now(),stock_effect_by=%s,
@@ -9057,11 +9109,12 @@ def create_system_requirement(payload: SystemRequirementIn, request: Request):
 
 def _return_refund_settings(conn) -> dict[str, Any]:
     row = conn.execute(
-        """SELECT refund_requires_manager_approval,updated_at,updated_by
+        """SELECT refund_requires_manager_approval,screen_film_charge_default,updated_at,updated_by
            FROM panel_return_settings WHERE singleton=TRUE"""
     ).fetchone()
     return row or {
         "refund_requires_manager_approval": False,
+        "screen_film_charge_default": Decimal("0"),
         "updated_at": None,
         "updated_by": None,
     }
@@ -9173,19 +9226,33 @@ def get_return_refund_settings():
 def update_return_refund_settings(payload: CustomerReturnRefundSettingsIn, request: Request):
     actor = _return_refund_actor_name(request)
     with db() as conn:
+        current = _return_refund_settings(conn)
+        film_default = (
+            payload.screen_film_charge_default
+            if payload.screen_film_charge_default is not None
+            else current.get("screen_film_charge_default", Decimal("0"))
+        )
         row = conn.execute(
             """UPDATE panel_return_settings
-               SET refund_requires_manager_approval=%s,updated_at=now(),updated_by=%s
+               SET refund_requires_manager_approval=%s,screen_film_charge_default=%s,
+                   updated_at=now(),updated_by=%s
                WHERE singleton=TRUE
-               RETURNING refund_requires_manager_approval,updated_at,updated_by""",
-            (payload.refund_requires_manager_approval, actor),
+               RETURNING refund_requires_manager_approval,screen_film_charge_default,updated_at,updated_by""",
+            (payload.refund_requires_manager_approval, film_default, actor),
         ).fetchone()
         if not row:
             raise HTTPException(status_code=409, detail="Configuração de reembolso ainda não foi inicializada")
         conn.execute(
             """INSERT INTO audit_events(event_type,entity_type,entity_id,payload)
-               VALUES ('updated','return_refund_settings','default',%s)""",
-            (json.dumps({"refund_requires_manager_approval": payload.refund_requires_manager_approval, "updated_by": actor}),),
+               VALUES ('updated','return_refund_settings',%s,%s)""",
+            (
+                UUID("20270102-0001-4000-8000-000000000001"),
+                json.dumps({
+                    "refund_requires_manager_approval": payload.refund_requires_manager_approval,
+                    "screen_film_charge_default": str(film_default),
+                    "updated_by": actor,
+                }),
+            ),
         )
         conn.commit()
     return row
@@ -9219,6 +9286,8 @@ def issue_customer_return_refund_voucher(
             raise HTTPException(status_code=404, detail="Registro de devolução não encontrado")
         if returned["return_type"] != "devolucao" and returned.get("exchange_resolution") not in {"cash_refund", "different_product_credit"}:
             raise HTTPException(status_code=409, detail="Cupom em dinheiro exige devolução ou troca com valor a favor do cliente")
+        if returned.get("exchange_resolution") == "different_product_credit" and returned["financial_difference_snapshot"] >= 0:
+            raise HTTPException(status_code=409, detail="Esta troca não possui valor em dinheiro a devolver; a diferença é paga pelo cliente")
         if customer_credits.return_entry(conn, return_id):
             raise HTTPException(status_code=409, detail="A devolução já foi liquidada em crédito do cliente")
         if returned["status"] != "aprovada":
@@ -9503,7 +9572,7 @@ def set_customer_return_status(return_id: UUID, payload: CustomerReturnStatusIn,
             """SELECT id,status,return_type,exchange_resolution,product_id,replacement_product_id,quantity,
                       order_item_id,customer_id,customer_name_snapshot,customer_phone_snapshot,
                       order_number_snapshot,product_name_snapshot,reason,exchange_supplier_id,
-                      exchange_supplier_name_snapshot,stock_effect_applied_at
+                      exchange_supplier_name_snapshot,stock_effect_applied_at,financial_difference_snapshot
                FROM customer_returns WHERE id=%s FOR UPDATE""",
             (return_id,),
         ).fetchone()
@@ -9519,7 +9588,9 @@ def set_customer_return_status(return_id: UUID, payload: CustomerReturnStatusIn,
                ORDER BY voucher_number DESC LIMIT 1""",
             (return_id,),
         ).fetchone()
-        needs_cash_voucher = row["return_type"] == "devolucao" or row.get("exchange_resolution") in {"cash_refund", "different_product_credit"}
+        needs_cash_voucher = return_cash_due(
+            row["return_type"], row.get("exchange_resolution"), row.get("financial_difference_snapshot")
+        ) > 0
         if payload.status == "concluida" and needs_cash_voucher:
             if not active_voucher or active_voucher["status"] != "pago":
                 raise HTTPException(status_code=409, detail="Para concluir a devolução, emita e valide o cupom de reembolso no balcão")
@@ -9528,60 +9599,7 @@ def set_customer_return_status(return_id: UUID, payload: CustomerReturnStatusIn,
 
         stock_effect: dict[str, Any] = {}
         if payload.status == "aprovada" and row["stock_effect_applied_at"] is None:
-            if row["return_type"] == "devolucao":
-                if not row["product_id"]:
-                    raise HTTPException(status_code=409, detail="A peça original não está vinculada ao estoque; não é seguro aprovar esta devolução")
-                product = conn.execute(
-                    """UPDATE products SET stock_quantity=COALESCE(stock_quantity,0)+%s,updated_at=now()
-                       WHERE id=%s RETURNING id,product_code,name,stock_quantity""",
-                    (row["quantity"], row["product_id"]),
-                ).fetchone()
-                if not product:
-                    raise HTTPException(status_code=409, detail="Produto original não encontrado; a devolução não alterou estoque")
-                stock_effect = {"action": "returned_to_available_stock", "product_id": str(product["id"]), "product_code": product["product_code"], "quantity": str(row["quantity"]), "new_stock_quantity": str(product["stock_quantity"])}
-            elif row.get("exchange_resolution") == "same_product":
-                if not row["replacement_product_id"]:
-                    raise HTTPException(status_code=409, detail="A troca não possui produto substituto; não é seguro aprovar")
-                replacement = conn.execute(
-                    "SELECT id,product_code,name,COALESCE(stock_quantity,0) AS stock_quantity,stock_counted_at FROM products WHERE id=%s FOR UPDATE",
-                    (row["replacement_product_id"],),
-                ).fetchone()
-                if replacement and not replacement.get("stock_counted_at"):
-                    raise HTTPException(status_code=409, detail="O estoque desta peça ainda não foi conferido. Confira o saldo antes de aprovar a troca; se o cliente aceitar, cancele este registro e reabra como devolução do valor pago.")
-                availability = _order_stock_availability(conn, [str(row["replacement_product_id"])]) if replacement else {}
-                available_quantity = availability.get(str(row["replacement_product_id"]), {}).get("stock_available_for_sale") or Decimal("0")
-                if not replacement or available_quantity < Decimal(str(row["quantity"])):
-                    raise HTTPException(status_code=409, detail="Não há saldo livre suficiente da peça para a troca. Nenhum estoque foi alterado. Converse com o cliente; se ele aceitar receber o valor pago, cancele este registro e reabra como devolução em dinheiro. As reservas de pedidos foram preservadas.")
-                product = conn.execute(
-                    """UPDATE products SET stock_quantity=COALESCE(stock_quantity,0)-%s,updated_at=now()
-                       WHERE id=%s AND COALESCE(stock_quantity,0)>= %s
-                       RETURNING id,product_code,name,stock_quantity""",
-                    (row["quantity"], row["replacement_product_id"], row["quantity"]),
-                ).fetchone()
-                if not product:
-                    raise HTTPException(status_code=409, detail="Estoque insuficiente da peça de troca; nada foi alterado")
-                stock_effect = {"action": "replacement_removed_from_available_stock", "product_id": str(product["id"]), "product_code": product["product_code"], "quantity": str(row["quantity"]), "new_stock_quantity": str(product["stock_quantity"]), "returned_defective_piece": "queued_for_supplier"}
-            elif row.get("exchange_resolution") == "cash_refund":
-                stock_effect = {"action": "defective_piece_queued_for_supplier", "quantity": str(row["quantity"])}
-            else:
-                raise HTTPException(status_code=409, detail="A troca antiga não pode receber efeito automático; revise o registro antes de aprovar")
-
-            if row["return_type"] == "troca":
-                if not row.get("exchange_supplier_id") or not row.get("exchange_supplier_name_snapshot"):
-                    raise HTTPException(status_code=409, detail="A troca precisa de fornecedor responsável antes da aprovação")
-                queue = conn.execute(
-                    """INSERT INTO supplier_exchange_queue(
-                         return_id,order_item_id,customer_id,supplier_id,supplier_name_snapshot,
-                         customer_name_snapshot,customer_phone_snapshot,order_number_snapshot,
-                         product_name_snapshot,quantity,defect_description,created_by)
-                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-                       ON CONFLICT (return_id) DO NOTHING
-                       RETURNING id,queue_number""",
-                    (return_id,row["order_item_id"],row["customer_id"],row["exchange_supplier_id"],row["exchange_supplier_name_snapshot"],
-                     row["customer_name_snapshot"],row["customer_phone_snapshot"],row["order_number_snapshot"],
-                     row["product_name_snapshot"],row["quantity"],row["reason"],actor),
-                ).fetchone()
-                stock_effect["supplier_queue"] = str(queue["queue_number"]) if queue else "already_registered"
+            stock_effect = _apply_customer_return_stock_effect(conn, row, actor)
 
         if stock_effect:
             updated = conn.execute(

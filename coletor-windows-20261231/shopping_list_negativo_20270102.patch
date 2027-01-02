@@ -1,0 +1,40 @@
+--- a/shopping_list.py
++++ b/shopping_list.py
+@@ -12,8 +12,24 @@
+     return quantity if quantity.is_finite() and quantity >= 0 else Decimal("0")
+ 
+ 
++def _signed_quantity(value: Any) -> Decimal:
++    """Keep negative physical balances created by counter sales without stock."""
++    if value is None or value == "":
++        return Decimal("0")
++    try:
++        quantity = Decimal(str(value))
++    except (InvalidOperation, ValueError, TypeError):
++        return Decimal("0")
++    return quantity if quantity.is_finite() else Decimal("0")
++
++
+ def build_shopping_items(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+-    """Resolve thresholds using physical counts, never inferred sheet balances."""
++    """Resolve thresholds using physical counts, never inferred sheet balances.
++
++    Negative stock means units already sold and owed to customers; the purchase
++    list must include them plus the configured minimum, so available balance is
++    kept signed here while sales availability remains clamped elsewhere.
++    """
+     items: list[dict[str, Any]] = []
+     for row in rows:
+         # The endpoint supplies only items in a monitored category. Keep a
+@@ -21,9 +37,9 @@
+         if row.get("monitor_stock_effective") is False:
+             continue
+         source_managed = bool(row.get("source_managed"))
+-        stock = _quantity(row.get("stock_quantity"))
++        stock = _signed_quantity(row.get("stock_quantity"))
+         reserved = _quantity(row.get("reserved_quantity"))
+-        available = max(stock - reserved, Decimal("0"))
++        available = stock - reserved
+         item_minimum = _quantity(row.get("minimum_stock"))
+         category_minimum = _quantity(row.get("category_minimum_stock"))
+         minimum = item_minimum if item_minimum > 0 else category_minimum

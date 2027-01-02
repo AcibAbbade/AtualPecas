@@ -1,0 +1,298 @@
+--- a/returns-panel.js
++++ b/returns-panel.js
+@@ -8,6 +8,7 @@
+   pendente_autorizacao: 'Aguardando autorização', emitido: 'Aguardando pagamento no balcão',
+   pago: 'Pago e validado', cancelado: 'Cancelado', expirado: 'Vencido sem retirada'
+ };
++const RETURN_PAYMENT_LABELS = { pix: 'Pix', dinheiro: 'Dinheiro', cartao: 'Cartão' };
+ const RETURN_REFUND_RECEIPT_ADDRESS = 'Avenida Quinze de Novembro, 377 · Centro · São José dos Campos/SP · CEP 12210-070';
+ const RETURN_WARRANTY_CLAIM_LABELS = { registrada: 'Registrada', em_analise: 'Em análise', enviada_fornecedor: 'Enviada ao fornecedor', aprovada: 'Aprovada para troca', recusada: 'Recusada', trocada: 'Trocada', reparada: 'Reparada', encerrada: 'Encerrada', cancelada: 'Cancelada' };
+ let returnFilters = {};
+@@ -350,10 +351,18 @@
+   const purchase = returnablePurchaseCache.get(orderItemId);
+   if (!purchase) { showToast('Atualize a busca da compra'); return; }
+   let staff;
+-  try { staff=await api('/api/sales-staff'); } catch(error) { showToast(error.message); return; }
++  let returnSettings = {};
++  try {
++    [staff, returnSettings] = await Promise.all([
++      api('/api/sales-staff'),
++      api('/api/returns/settings').catch(() => ({}))
++    ]);
++  } catch(error) { showToast(error.message); return; }
+   const staffOptions=staff.map(person=>`<option value="${esc(person.id)}">${esc(person.display_name)} · ${person.collaborator_id?'Colaborador':'Cadastro rápido'}</option>`).join('');
+   document.querySelector('.modal-back')?.remove();
+   const screenFilm = purchase.screen_film_required;
++  const defaultFilmCharge = Number(returnSettings?.screen_film_charge_default || 0);
++  const filmChargeValue = defaultFilmCharge > 0 ? defaultFilmCharge.toFixed(2) : '';
+   const paidSnapshot = purchase.unit_price_paid_snapshot;
+   const paidValue = paidSnapshot ?? '';
+   const dateLabel = purchase.purchased_at ? localDate(purchase.purchased_at) : `não registrada (pedido criado ${localDate(purchase.requested_at)})`;
+@@ -364,16 +373,17 @@
+       <input type="hidden" name="return_type" value="${isExchange ? 'troca' : 'devolucao'}">
+ 
+       ${screenFilm ? `<section class="return-film-question">
+-        <label class="field-label">Película brinde<select class="input" name="screen_film_returned" onchange="toggleFilmCharge(this)" required><option value="">Selecione</option><option value="true">Devolvida</option><option value="false">Não devolvida</option></select></label>
+-        <label class="field-label">Buscar película<input class="input" type="search" placeholder="Modelo da película" oninput="searchReturnProduct(this,'film')" autocomplete="off" disabled></label>
++        <label class="field-label">O cliente devolveu a película?<select class="input" name="screen_film_returned" onchange="toggleFilmCharge(this)" required><option value="">Selecione</option><option value="true">Sim, devolveu</option><option value="false">Não, não devolveu</option></select></label>
+         <div class="return-film-charge" hidden>
+-          <label class="field-label">Película compatível<select class="input" name="film_product_id"><option value="">Informar valor manualmente</option></select></label>
+-          <label class="field-label">Desconto por unidade (R$)<input class="input" type="number" name="film_charge" min="0.01" step="0.01" value="1.50" oninput="updateReturnDifference()"></label>
++          <label class="field-label">Informe o valor da película (R$)<input class="input" type="number" name="film_charge" min="0.01" step="0.01" value="${esc(filmChargeValue)}" placeholder="Valor da película" oninput="updateReturnDifference()" disabled></label>
++          <label class="field-label">Buscar película (opcional)<input class="input" type="search" placeholder="Modelo da película" oninput="searchReturnProduct(this,'film')" autocomplete="off" disabled></label>
++          <label class="field-label">Película compatível<select class="input" name="film_product_id" onchange="chooseReturnProduct(this,'film')" disabled><option value="">Valor informado acima</option></select></label>
++          <small class="sub">O valor fica guardado para as próximas devoluções e trocas de tela.</small>
+         </div>
+       </section>` : ''}
+       <div class="return-process-fields"><div class="field-label">Vendedor<span class="return-seller-controls"><select class="input" id="return-seller-select" name="seller_id" aria-label="Vendedor" required><option value="">Escolha o vendedor</option>${staffOptions}</select><button class="secondary" type="button" onclick="showReturnQuickSalesStaff()" aria-label="Cadastrar vendedor">＋</button></span></div><label class="field-label">Quantidade<input class="input" name="quantity" type="number" min="0.001" max="${esc(purchase.returnable_quantity)}" step="0.001" value="1" oninput="updateReturnDifference()" required></label>
+       <label class="field-label">Pago por unidade (R$)<input class="input" name="unit_price_paid" type="number" min="0" step="0.01" value="${esc(paidValue)}" ${paidSnapshot == null ? 'required' : 'readonly'}><small class="sub">${paidSnapshot == null ? `Confirme no comprovante. Pedido: ${money(purchase.unit_price_snapshot)}.` : 'Valor histórico da compra.'}</small></label></div>
+-      ${isExchange ? `<section class="return-exchange-resolution"><label class="field-label">Como será resolvido o defeito?<select class="input" name="exchange_resolution" onchange="updateReturnDifference()"><option value="same_product">Trocar por outra unidade igual</option><option value="cash_refund">Devolver o valor pago em dinheiro</option>${purchase.credit_eligible?'<option value="different_product_credit">Trocar por outra peça com valor a devolver</option>':''}</select></label>${purchase.credit_eligible?`<div data-credit-replacement hidden><label class="field-label">Buscar peça substituta <input class="input" type="search" oninput="searchReturnProduct(this,'replacement')" disabled><select class="input" data-credit-replacement-select onchange="chooseReturnProduct(this,'replacement')" disabled></select></label><input type="hidden" name="replacement_product_id"></div>`:''}<label class="field-label">Fornecedor para envio da peça defeituosa<select class="input" name="supplier_id" required>${supplierOption}</select><small class="sub">A peça defeituosa fica fora do estoque disponível e entra na lista de trocas deste fornecedor.</small></label></section><p id="return-stock-notice" class="return-stock-notice" role="status" aria-live="polite"></p>` : ''}
++      ${isExchange ? `<section class="return-exchange-resolution"><label class="field-label">Como será resolvido o defeito?<select class="input" name="exchange_resolution" onchange="updateReturnDifference()"><option value="same_product">Trocar por outra unidade igual</option><option value="cash_refund">Devolver o valor pago em dinheiro</option><option value="different_product_credit">Trocar por outra peça (calcular diferença)</option></select></label><div data-credit-replacement hidden><label class="field-label">Buscar peça substituta <input class="input" type="search" oninput="searchReturnProduct(this,'replacement')" disabled><select class="input" data-credit-replacement-select onchange="chooseReturnProduct(this,'replacement')" disabled></select></label><input type="hidden" name="replacement_product_id"></div><label class="field-label">Fornecedor para envio da peça defeituosa<select class="input" name="supplier_id" required>${supplierOption}</select><small class="sub">A peça defeituosa fica fora do estoque disponível e entra na lista de trocas deste fornecedor.</small></label></section><p id="return-stock-notice" class="return-stock-notice" role="status" aria-live="polite"></p>` : ''}
+       ${isExchange ? '<label class="field-label">Motivo do defeito (opcional)<textarea class="input" name="reason" maxlength="2000" minlength="2" placeholder="Descreva o motivo"></textarea></label>' : ''}
+       <div class="return-difference-box"><b>${isExchange ? 'Resultado financeiro' : 'Reembolso estimado'}</b><strong id="return-difference">—</strong></div>
+       <div class="return-process-actions"><button class="primary" type="submit">Confirmar ${isExchange ? 'troca' : 'devolução'} e abrir cupom 80 mm</button><button class="secondary" type="button" onclick="returnToOrder(this,'${esc(purchase.order_id)}')">Voltar aos itens</button></div>
+@@ -457,16 +467,24 @@
+ }
+ 
+ function chooseReturnProduct(select, type) {
+-  if (type === 'replacement') select.form.elements.replacement_product_id.value = select.value;
++  const form = select.form;
++  if (type === 'replacement') form.elements.replacement_product_id.value = select.value;
++  if (type === 'film') {
++    const product = returnProductSearchState(form, 'film').cache.get(select.value);
++    if (product && product.price != null && Number(product.price) > 0 && form.elements.film_charge) {
++      form.elements.film_charge.value = Number(product.price).toFixed(2);
++    }
++  }
+   updateReturnDifference();
+ }
+ 
+ function toggleFilmCharge(select) {
+   const section = select.closest('.return-film-question').querySelector('.return-film-charge');
+-  section.hidden = select.value !== 'false';
+-  select.closest('.return-film-question').querySelector('input[type=search]').disabled = section.hidden;
++  const hidden = select.value !== 'false';
++  section.hidden = hidden;
++  section.querySelectorAll('input,select').forEach(control => { control.disabled = hidden; });
+   const filmValue = section.querySelector('[name="film_charge"]');
+-  filmValue.required = select.value === 'false';
++  if (filmValue) filmValue.required = !hidden;
+   updateReturnDifference();
+ }
+ 
+@@ -483,12 +501,11 @@
+     replacement.querySelector('select').required = different;
+   }
+   const replacementProduct = different ? returnProductSearchState(form,'replacement').cache.get(form.elements.replacement_product_id.value) : null;
++  const replacementMissing = different && !replacementProduct;
+   const replacementUnit = isSameProductExchange ? oldUnit : Number(replacementProduct?.price || 0);
+-  const filmUnit = form.elements.film_charge?.readOnly
+-    ? Number(form.elements.film_charge.value || 0)
+-    : Number(form.elements.film_charge?.value || 0);
+-  const filmReturned = form.elements.screen_film_returned?.value === 'true';
+-  const filmDue = form.elements.screen_film_required.value === 'true' && !filmReturned ? filmUnit * quantity : 0;
++  const filmUnit = Number(form.elements.film_charge?.value || 0);
++  const filmAnswer = form.elements.screen_film_returned?.value;
++  const filmDue = form.elements.screen_film_required.value === 'true' && filmAnswer === 'false' ? filmUnit * quantity : 0;
+   const difference = ((replacementUnit - oldUnit) * quantity) + filmDue;
+   const target = $('#return-difference');
+   if (form.elements.return_type.value === 'troca') {
+@@ -509,9 +526,23 @@
+     }
+     if (submit) submit.disabled = selected && !hasEnough;
+   }
+-  if (target) target.textContent = isSameProductExchange
+-    ? (filmDue ? `${differenceLabel(filmDue)} (somente película não devolvida)` : 'Sem diferença — mesma peça')
+-    : (different ? 'Valor a favor do cliente: ' : form.elements.return_type.value === 'troca' ? 'Reembolso estimado: ' : '') + money(Math.max(0, -difference));
++  if (target) {
++    if (different && replacementMissing) {
++      target.textContent = 'Selecione a peça substituta para calcular a diferença.';
++    } else if (isSameProductExchange) {
++      target.textContent = filmDue
++        ? `${differenceLabel(filmDue)} (somente película não devolvida)`
++        : 'Sem diferença — mesma peça';
++    } else if (difference > 0) {
++      target.textContent = `Cliente paga ${money(difference)}`;
++    } else if (different) {
++      target.textContent = Math.abs(difference) < 0.005 ? 'Sem diferença' : `Valor a favor do cliente: ${money(Math.abs(difference))}`;
++    } else if (form.elements.return_type.value === 'troca') {
++      target.textContent = `Reembolso estimado: ${money(Math.max(0, -difference))}`;
++    } else {
++      target.textContent = `Reembolso estimado: ${money(Math.max(0, -difference))}`;
++    }
++  }
+   return -difference;
+ }
+ 
+@@ -545,6 +576,34 @@
+   });
+ }
+ 
++function chooseExchangePayment(amount) {
++  return new Promise(resolve => {
++    const dialog = document.createElement('dialog');
++    dialog.className = 'modal return-settlement-dialog';
++    dialog.setAttribute('aria-labelledby','return-exchange-payment-title');
++    dialog.innerHTML = `<header class="modal-head"><h2 id="return-exchange-payment-title">Pagamento da diferença</h2>
++      <button type="button" aria-label="Fechar" data-cancel>×</button></header>
++      <p>O cliente deve pagar <strong>${money(amount)}</strong> de diferença nesta troca.</p>
++      <form class="return-exchange-payment">
++        <label class="field-label">Forma de pagamento recebida<select class="input" name="method" required><option value="pix">Pix</option><option value="dinheiro">Dinheiro</option><option value="cartao">Cartão</option></select></label>
++        <p class="sub">Confirme somente depois de receber o valor do cliente.</p>
++        <div class="toolbar"><button class="primary" type="submit">Confirmar pagamento</button><button class="secondary" type="button" data-cancel>Cancelar</button></div>
++      </form>`;
++    let choice = null;
++    dialog.querySelectorAll('[data-cancel]').forEach(button => { button.onclick = () => dialog.close(); });
++    dialog.querySelector('form').onsubmit = event => {
++      event.preventDefault();
++      const method = event.currentTarget.elements.method.value;
++      if (!['pix', 'dinheiro', 'cartao'].includes(method)) return;
++      choice = { method };
++      dialog.close();
++    };
++    dialog.addEventListener('close', () => { dialog.remove(); resolve(choice); }, {once:true});
++    document.body.append(dialog);
++    dialog.showModal();
++  });
++}
++
+ async function saveCustomerReturn(event, orderItemId) {
+   event.preventDefault();
+   const form = event.target;
+@@ -576,8 +635,8 @@
+   data.film_charge = data.screen_film_returned === false && data.film_charge ? Number(data.film_charge) : null;
+   delete data.screen_film_required;
+   const amount = Math.round(updateReturnDifference(form) * 100) / 100;
+-  if (data.exchange_resolution === 'different_product_credit' && amount <= 0) {
+-    return showToast('A troca por outra peça exige valor positivo a favor do cliente.');
++  if (data.return_type === 'devolucao' && amount < 0) {
++    return showToast('O valor da película não pode ultrapassar o valor pago na devolução.');
+   }
+   let creditRequested = false;
+   let printWindow = null;
+@@ -594,9 +653,20 @@
+       data.credit_consent = choice.consent;
+       data.credit_request_id = form.dataset.creditRequestId;
+     }
++  } else if (amount < 0) {
++    const charge = Math.round(-amount * 100) / 100;
++    const payment = await chooseExchangePayment(charge);
++    if (!payment) {
++      delete form.dataset.returnSaving;
++      return;
++    }
++    data.expected_charge = charge;
++    data.difference_payment_confirmed = true;
++    data.difference_payment_method = payment.method;
+   }
+-  if (!creditRequested) printWindow = window.open('', '_blank', 'popup,width=420,height=720');
+-  if (!creditRequested && !printWindow) {
++  const shouldPrint = !creditRequested && !(data.return_type === 'devolucao' && amount <= 0);
++  if (shouldPrint) printWindow = window.open('', '_blank', 'popup,width=420,height=720');
++  if (shouldPrint && !printWindow) {
+     delete form.dataset.returnSaving;
+     showToast('Permita a janela do cupom de 80 mm antes de confirmar. Nenhuma movimentação foi registrada.');
+     return;
+@@ -618,7 +688,10 @@
+       await openReturnRecord(record.id);
+       return;
+     }
+-    if (record.return_type === 'devolucao' || ['cash_refund','different_product_credit'].includes(record.exchange_resolution)) {
++    const recordDifference = Number(record.financial_difference_snapshot || 0);
++    const needsCashVoucher = recordDifference < 0 && (record.return_type === 'devolucao'
++      || ['cash_refund','different_product_credit'].includes(record.exchange_resolution));
++    if (needsCashVoucher) {
+       const voucher = await api(`/api/returns/${encodeURIComponent(record.id)}/refund-voucher`, {
+         method: 'POST', body: JSON.stringify({ adjustment_amount: 0 })
+       });
+@@ -628,10 +701,13 @@
+       });
+       const fullRecord = await api(`/api/returns/${encodeURIComponent(record.id)}`);
+       writeReturnReceipt(printWindow, returnRefundReceiptMarkup(fullRecord, printedVoucher));
+-    } else {
++    } else if (record.return_type === 'troca') {
+       writeReturnReceipt(printWindow, returnExchangeReceiptMarkup(record));
++    } else {
++      printWindow?.close();
+     }
+-    showToast(`Processo ${record.return_number} registrado; estoque atualizado e cupom aberto para impressão.`);
++    const printed = needsCashVoucher || record.return_type === 'troca';
++    showToast(`Processo ${record.return_number} registrado; estoque atualizado${printed ? ' e comprovante aberto para impressão' : ''}.`);
+     await openReturnRecord(record.id);
+   } catch (error) {
+     printWindow?.close();
+@@ -844,10 +920,19 @@
+ function returnRefundCouponMarkup(item) {
+   if (item.credit) return `<section class="return-refund-card"><h3>Crédito do cliente</h3><p>Lançamento #${esc(item.credit.id)} · ${money(item.credit.amount)} · ${esc(localDate(item.credit.created_at))}</p>
+     <p>Escolha registrada por ${esc(item.credit.actor)} · ${esc(item.credit.consent)}</p></section>`;
+-  if (item.return_type !== 'devolucao' && !['cash_refund','different_product_credit'].includes(item.exchange_resolution)) {
+-    return item.status === 'aprovada'
+-      ? `<section class="return-refund-card"><h3>Comprovante da troca TR-${esc(item.return_number)}</h3><p class="sub">A substituta saiu do estoque e a peça defeituosa entrou na lista do fornecedor.</p><button class="secondary" type="button" onclick="printReturnExchangeReceipt('${esc(item.id)}')">Imprimir cupom de troca 80 mm</button></section>`
+-      : '';
++  const difference = Number(item.financial_difference_snapshot || 0);
++  const needsCash = difference < 0 && (item.return_type === 'devolucao'
++    || ['cash_refund','different_product_credit'].includes(item.exchange_resolution));
++  if (item.return_type === 'troca' && !needsCash) {
++    if (item.status !== 'aprovada') return '';
++    const payment = RETURN_PAYMENT_LABELS[item.difference_payment_method] || item.difference_payment_method;
++    const paymentNote = difference > 0
++      ? `<p class="sub">Diferença recebida do cliente: <b>${money(difference)}</b>${payment ? ` · ${esc(payment)}` : ''}${item.difference_payment_confirmed_at ? ` · ${esc(localDate(item.difference_payment_confirmed_at))}` : ''}</p>`
++      : `<p class="sub">Troca sem diferença em dinheiro.</p>`;
++    return `<section class="return-refund-card"><h3>Comprovante da troca TR-${esc(item.return_number)}</h3>${paymentNote}<p class="sub">A substituta saiu do estoque e a peça defeituosa entrou na lista do fornecedor.</p><button class="secondary" type="button" onclick="printReturnExchangeReceipt('${esc(item.id)}')">Imprimir cupom de troca 80 mm</button></section>`;
++  }
++  if (item.return_type === 'devolucao' && !needsCash && difference >= 0) {
++    return `<section class="return-refund-card"><h3>Sem valor em dinheiro a devolver</h3><p class="sub">O valor da película não devolvida abateu o reembolso.</p></section>`;
+   }
+   const voucher = returnRefundVoucher(item);
+   if (!voucher || ['cancelado', 'expirado'].includes(voucher.status)) {
+@@ -898,8 +983,24 @@
+ 
+ function returnExchangeReceiptMarkupBase(item) {
+   const date = localDate(item.created_at || new Date().toISOString());
++  const difference = Number(item.financial_difference_snapshot || 0);
++  const film = Number(item.film_charge_snapshot || 0);
++  const replacementPrice = item.replacement_unit_price_snapshot == null ? null : Number(item.replacement_unit_price_snapshot);
++  const payment = RETURN_PAYMENT_LABELS[item.difference_payment_method] || item.difference_payment_method;
++  const financeLines = [
++    `<b>Valor pago na compra:</b> ${money(item.unit_price_paid_snapshot)} / un.`,
++    replacementPrice != null && item.exchange_resolution === 'different_product_credit' ? `<b>Valor da peça de troca:</b> ${money(replacementPrice)} / un.` : '',
++    film > 0 ? `<b>Película não devolvida:</b> ${money(film)}` : '',
++    difference > 0 ? `<b>Diferença paga pelo cliente:</b> ${money(difference)}${payment ? ` · ${esc(payment)}` : ''}${item.difference_payment_confirmed_at ? ` · ${esc(localDate(item.difference_payment_confirmed_at))}` : ''}` : '',
++    difference < 0 ? `<b>Valor a favor do cliente:</b> ${money(Math.abs(difference))}` : '',
++  ].filter(Boolean).join('<br>');
++  const notice = difference > 0
++    ? 'TROCA COM PAGAMENTO DA DIFERENÇA'
++    : difference < 0
++      ? 'TROCA COM VALOR A FAVOR DO CLIENTE'
++      : 'TROCA SEM DIFERENÇA';
+   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Cupom de troca TR-${esc(item.return_number)}</title><style>
+-    @page{size:80mm auto;margin:3mm}*{box-sizing:border-box}body{margin:0;background:#fff;color:#111;font:12px Arial,Helvetica,sans-serif}.receipt{width:74mm;max-width:100%;margin:auto}.receipt h1{text-align:center;font-size:19px;margin:0}.title{text-align:center;font-weight:700;margin:8px 0}.block{border-top:1px dashed #555;padding:7px 0;line-height:1.45}.notice{font-weight:700;text-align:center;border-block:1px dashed #555;padding:8px 0}.signature{margin-top:24px;padding-top:16px;border-top:1px solid #111;text-align:center;font-size:10px}@media screen{body{padding:5mm}.receipt{border:1px dashed #aaa;padding:4mm}}</style></head><body><main class="receipt"><h1>Atual Peças</h1><p class="title">COMPROVANTE DE TROCA</p><section class="block"><b>Troca:</b> TR-${esc(item.return_number)}<br><b>Pedido original:</b> ${esc(item.order_number_snapshot)}<br><b>Data da venda:</b> ${esc(item.purchased_at_snapshot ? localDate(item.purchased_at_snapshot) : 'Não registrada')}<br><b>Data da troca:</b> ${esc(date)}</section><section class="block"><b>Cliente:</b> ${esc(item.customer_name_snapshot)}<br><b>Peça recebida:</b> ${esc(item.product_name_snapshot)}<br><b>Quantidade:</b> ${esc(item.quantity)} ${esc(item.unit_snapshot || 'unidade')}<br><b>Defeito informado:</b> ${esc(item.reason || 'Não informado')}</section><section class="block"><b>Peça entregue:</b> ${esc(item.replacement_product_name_snapshot || item.product_name_snapshot)}<br><b>Fornecedor da peça defeituosa:</b> ${esc(item.exchange_supplier_name_snapshot || 'Não informado')}<br><b>Valor pago na compra:</b> ${money(item.unit_price_paid_snapshot)} / un.</section><p class="notice">TROCA PELA MESMA PEÇA<br>SEM DEVOLUÇÃO DE DINHEIRO</p><div class="signature">Assinatura do cliente / recebedor</div></main><script>window.addEventListener('load',()=>setTimeout(()=>window.print(),250));</script></body></html>`;
++    @page{size:80mm auto;margin:3mm}*{box-sizing:border-box}body{margin:0;background:#fff;color:#111;font:12px Arial,Helvetica,sans-serif}.receipt{width:74mm;max-width:100%;margin:auto}.receipt h1{text-align:center;font-size:19px;margin:0}.title{text-align:center;font-weight:700;margin:8px 0}.block{border-top:1px dashed #555;padding:7px 0;line-height:1.45}.notice{font-weight:700;text-align:center;border-block:1px dashed #555;padding:8px 0}.signature{margin-top:24px;padding-top:16px;border-top:1px solid #111;text-align:center;font-size:10px}@media screen{body{padding:5mm}.receipt{border:1px dashed #aaa;padding:4mm}}</style></head><body><main class="receipt"><h1>Atual Peças</h1><p class="title">COMPROVANTE DE TROCA</p><section class="block"><b>Troca:</b> TR-${esc(item.return_number)}<br><b>Pedido original:</b> ${esc(item.order_number_snapshot)}<br><b>Data da venda:</b> ${esc(item.purchased_at_snapshot ? localDate(item.purchased_at_snapshot) : 'Não registrada')}<br><b>Data da troca:</b> ${esc(date)}</section><section class="block"><b>Cliente:</b> ${esc(item.customer_name_snapshot)}<br><b>Peça recebida:</b> ${esc(item.product_name_snapshot)}<br><b>Quantidade:</b> ${esc(item.quantity)} ${esc(item.unit_snapshot || 'unidade')}<br><b>Defeito informado:</b> ${esc(item.reason || 'Não informado')}</section><section class="block"><b>Peça entregue:</b> ${esc(item.replacement_product_name_snapshot || item.product_name_snapshot)}<br><b>Fornecedor da peça defeituosa:</b> ${esc(item.exchange_supplier_name_snapshot || 'Não informado')}<br>${financeLines}</section><p class="notice">${notice}</p><div class="signature">Assinatura do cliente / recebedor</div></main><script>window.addEventListener('load',()=>setTimeout(()=>window.print(),250));</script></body></html>`;
+ }
+ 
+ function returnExchangeReceiptMarkup(item) {
+@@ -919,7 +1020,7 @@
+   if (!printWindow) return showToast('Permita pop-ups para imprimir o cupom de troca.');
+   try {
+     const item = await api(`/api/returns/${encodeURIComponent(returnId)}`);
+-    if (item.return_type !== 'troca' || item.exchange_resolution !== 'same_product' || item.status !== 'aprovada') {
++    if (item.return_type !== 'troca' || item.status !== 'aprovada') {
+       throw new Error('Cupom de troca indisponível para este registro.');
+     }
+     writeReturnReceipt(printWindow, returnExchangeReceiptMarkup(item));
+@@ -999,11 +1100,13 @@
+ async function openReturnRecord(returnId) {
+   try {
+     const item = await api(`/api/returns/${returnId}`);
+-    const needsCashVoucher = item.return_type === 'devolucao' || ['cash_refund','different_product_credit'].includes(item.exchange_resolution);
++    const returnDifference = Number(item.financial_difference_snapshot || 0);
++    const paymentLabel = RETURN_PAYMENT_LABELS[item.difference_payment_method] || item.difference_payment_method || '';
++    const needsCashVoucher = returnDifference < 0 && (item.return_type === 'devolucao' || ['cash_refund','different_product_credit'].includes(item.exchange_resolution));
+     const statusControl = !window.panelAuth?.can?.('returns:update') ? '<p class="sub">Aguardando análise da administração.</p>' : ['recusada','concluida','cancelada'].includes(item.status) ? '<p class="sub">Registro encerrado; histórico somente leitura.</p>' : `<form class="return-status-form" onsubmit="updateReturnStatus(event,'${item.id}')"><select class="input" name="status" required><option value="">Atualizar situação…</option>${Object.entries(RETURN_STATUS_LABELS).filter(([key]) => key !== item.status && !['registrada','cancelada'].includes(key) && !(needsCashVoucher && key === 'concluida')).map(([key,label]) => `<option value="${key}">${label}</option>`).join('')}<option value="cancelada">Cancelar registro</option></select><input class="input" name="resolution" maxlength="2000" placeholder="Resultado/observação" required><button class="primary">Salvar</button></form>`;
+     const events = (item.events || []).map(event => `<li><b>${localDate(event.created_at)}</b> · ${esc(RETURN_STATUS_LABELS[event.event_type] || event.event_type)} · ${esc(event.description)}</li>`).join('');
+     const claimRows = (item.warranty_claims || []).map(claim => `<li><b>Solicitação #${esc(claim.request_number)}</b> · ${esc(RETURN_WARRANTY_CLAIM_LABELS[claim.status] || claim.status)} · ${esc(claim.supplier_name_snapshot)} · ${localDate(claim.created_at)}<br>${esc(claim.defect_description)}</li>`).join('');
+-    modal(`Devolução ${returnRefundCode(item)}`, `<p><b>Cliente:</b> ${esc(item.customer_name_snapshot)}${item.customer_commercial_name_snapshot ? ` · ${esc(item.customer_commercial_name_snapshot)}` : ''} · ${esc(item.customer_phone_snapshot)}</p><p><b>Pedido:</b> #${esc(item.order_number_snapshot)} · <b>Data da compra:</b> ${item.purchased_at_snapshot ? localDate(item.purchased_at_snapshot) : 'não registrada'}</p><p><b>Item:</b> ${item.product_id ? `<button class="text-button product-name-link" type="button" onclick="openProductFicha('${esc(item.product_id)}')">${esc(item.product_name_snapshot)}</button>` : esc(item.product_name_snapshot)} · ${esc(item.quantity)} ${esc(item.unit_snapshot || 'unidade')}</p><p><b>Garantia:</b> ${item.warranty_number_snapshot ? `#${esc(item.warranty_number_snapshot)} · ${esc(WARRANTY_LABELS[item.warranty_effective_status || item.warranty_status] || item.warranty_effective_status || item.warranty_status || 'registrada')}` : 'Sem garantia vinculada'} · ${Number(item.warranty_claim_count || 0)} solicitação(ões) ao fornecedor</p><p><b>Valor pago na época:</b> ${money(item.unit_price_paid_snapshot)} / un. · <b>Valor Venda atual:</b> ${money(item.current_unit_price_snapshot)} / un. (${esc(priceEvolution(item.unit_price_paid_snapshot, item.current_unit_price_snapshot))})</p><p><b>Encaminhamento:</b> ${item.return_type === 'troca' ? (item.exchange_resolution === 'same_product' ? 'Troca pela mesma peça; substituta baixa do estoque' : 'Reembolso integral; sem substituição por outro modelo') : 'Devolução simples; peça aprovada retorna ao estoque'}</p>${item.exchange_supplier_name_snapshot ? `<p><b>Fornecedor para envio:</b> ${esc(item.exchange_supplier_name_snapshot)}</p>` : ''}${item.screen_film_required ? `<p><b>Película devolvida:</b> ${item.screen_film_returned ? 'Sim' : 'Não'} · <b>Valor cobrado:</b> ${money(item.film_charge_snapshot)}</p>` : ''}<p><b>Motivo:</b> ${esc(item.reason)}</p><p><b>Situação:</b> ${esc(RETURN_STATUS_LABELS[item.status] || item.status)}</p>${returnRefundCouponMarkup(item)}${statusControl}<h3>Solicitações ao fornecedor</h3><ol class="event-list">${claimRows || '<li>Use a Lista de envio ao fornecedor para acompanhar a peça recebida nesta troca.</li>'}</ol><h3>Histórico</h3><ol class="event-list">${events || '<li>Sem eventos.</li>'}</ol>`);
++    modal(`Devolução ${returnRefundCode(item)}`, `<p><b>Cliente:</b> ${esc(item.customer_name_snapshot)}${item.customer_commercial_name_snapshot ? ` · ${esc(item.customer_commercial_name_snapshot)}` : ''} · ${esc(item.customer_phone_snapshot)}</p><p><b>Pedido:</b> #${esc(item.order_number_snapshot)} · <b>Data da compra:</b> ${item.purchased_at_snapshot ? localDate(item.purchased_at_snapshot) : 'não registrada'}</p><p><b>Item:</b> ${item.product_id ? `<button class="text-button product-name-link" type="button" onclick="openProductFicha('${esc(item.product_id)}')">${esc(item.product_name_snapshot)}</button>` : esc(item.product_name_snapshot)} · ${esc(item.quantity)} ${esc(item.unit_snapshot || 'unidade')}</p><p><b>Garantia:</b> ${item.warranty_number_snapshot ? `#${esc(item.warranty_number_snapshot)} · ${esc(WARRANTY_LABELS[item.warranty_effective_status || item.warranty_status] || item.warranty_effective_status || item.warranty_status || 'registrada')}` : 'Sem garantia vinculada'} · ${Number(item.warranty_claim_count || 0)} solicitação(ões) ao fornecedor</p><p><b>Valor pago na época:</b> ${money(item.unit_price_paid_snapshot)} / un. · <b>Valor Venda atual:</b> ${money(item.current_unit_price_snapshot)} / un. (${esc(priceEvolution(item.unit_price_paid_snapshot, item.current_unit_price_snapshot))})</p><p><b>Encaminhamento:</b> ${item.return_type === 'troca' ? (item.exchange_resolution === 'same_product' ? 'Troca pela mesma peça; substituta baixa do estoque' : item.exchange_resolution === 'different_product_credit' ? (returnDifference > 0 ? 'Troca por outra peça com diferença paga pelo cliente' : returnDifference < 0 ? 'Troca por outra peça com valor a devolver' : 'Troca por outra peça sem diferença') : 'Reembolso integral; sem substituição por outro modelo') : 'Devolução simples; peça aprovada retorna ao estoque'}</p>${item.exchange_resolution === 'different_product_credit' && item.replacement_product_name_snapshot ? `<p><b>Peça substituta:</b> ${esc(item.replacement_product_name_snapshot)} · ${money(item.replacement_unit_price_snapshot)} / un.</p>` : ''}${item.exchange_supplier_name_snapshot ? `<p><b>Fornecedor para envio:</b> ${esc(item.exchange_supplier_name_snapshot)}</p>` : ''}${item.screen_film_required ? `<p><b>Película devolvida:</b> ${item.screen_film_returned ? 'Sim' : 'Não'} · <b>Valor cobrado:</b> ${money(item.film_charge_snapshot)}</p>` : ''}${returnDifference > 0 ? `<p><b>Diferença paga pelo cliente:</b> ${money(returnDifference)}${paymentLabel ? ` · ${esc(paymentLabel)}` : ''}${item.difference_payment_confirmed_at ? ` · ${esc(localDate(item.difference_payment_confirmed_at))}` : ''}</p>` : ''}<p><b>Motivo:</b> ${esc(item.reason)}</p><p><b>Situação:</b> ${esc(RETURN_STATUS_LABELS[item.status] || item.status)}</p>${returnRefundCouponMarkup(item)}${statusControl}<h3>Solicitações ao fornecedor</h3><ol class="event-list">${claimRows || '<li>Use a Lista de envio ao fornecedor para acompanhar a peça recebida nesta troca.</li>'}</ol><h3>Histórico</h3><ol class="event-list">${events || '<li>Sem eventos.</li>'}</ol>`);
+   } catch (error) { showToast(error.message); }
+ }
+ 

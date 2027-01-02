@@ -31,9 +31,10 @@
 | `WA4_ASSISTENTE_OPCOES_20270102.md` | Coletor WhatsApp 4: pagamento já realizado, palavras pix/din/dinheiro nos pedidos, perguntas clicáveis de retirada/Uber e pagamento via `/api/sendList`, atualização do checkout/snapshot, trigger, testes, backup e rollback |
 | `AJUSTE_BARRA_PAGAMENTO_BALCAO_20270102.md` | Tela de vendas/balcão: barra cinza “Pagamento do balcão” compactada, campos e botões (Vendedor, Pagamento, Crédito, Crédito usado, Cancelar, Salvar, Finalizar e imprimir) em uma linha com o mesmo tamanho, títulos dentro dos controles, cache-busting, backup e rollback |
 | `POPUP_PAGAMENTO_DINHEIRO_20270102.md` | Tela de vendas/balcão: popup simples “Digite o Valor recebido” para pagamento em dinheiro, com Continuar, Alterar Forma de Pgt e × Fechar sem fundo, barra de título com a paleta ativa (compacta), validação/retomada da finalização, testes, backup e rollback |
+| `DEVOLUCOES_TROCAS_PELICULA_AUDITORIA_20270102.md` | Devoluções/trocas de telas com pergunta e valor da película guardado para próximas operações, abatimento no reembolso/crédito, troca por modelo mais caro com pagamento da diferença, auditoria de vendas negativas e lista de compras (saldo negativo), lista de trocas com fornecedor, testes transacionais, migração, backup e rollback |
 | `LOGS_IMPRESSAO_20270101.md` | Gerador de logs de impressão (cliente encontrado S/N, operador atualizou S/N, impressão concluída S/N, data/hora, pedido, impressora/estação, vias, job, detalhes), exportação CSV/TXT/JSON, limpeza manual e retenção automática configurável |
 | `CHANGELOG.md` | Histórico versionado das releases (SemVer); `[1.1.0]` consolidada em 01/01/2027 |
-| `VERSION` | Versão atual do repositório/release (`1.4.5`) |
+| `VERSION` | Versão atual do repositório/release (`1.5.0`) |
 | `RELATORIO_RELEASE_20270101.md` | Relatório completo da release v1.1.0: todas as alterações, método adotado, prevenção de falhas, rollback e anexo de commits |
 | `coletor-windows-20261231/MANIFEST_SHA256.txt` | Manifesto SHA-256 dos fontes/documentos para conferência na recuperação |
 | `MEMORIA_ATUALPECAS_20261231.md` | Memória consolidada do projeto em 31/12/2026 (ambiente, bot, impressão, pendências) |

@@ -3,6 +3,19 @@
 Formato inspirado em Keep a Changelog e Versionamento Semântico (SemVer).
 Escopo deste changelog: painel operacional (`atual-pecas-basic`), atendimento automático (Canais WhatsApp/WA4) e coletor de impressão.
 
+## [1.5.0] - 2027-01-02
+
+### Added
+- **Devoluções/trocas de telas — película:** pergunta “O cliente devolveu a película?”; quando não devolvida, exige o valor da película, guarda o valor em `panel_return_settings.screen_film_charge_default` para as próximas operações e o valor fica editável em Configurações → Pedidos. O valor é abatido do reembolso em dinheiro/cupom e do crédito gerado na troca.
+- **Troca por outro modelo com acerto de diferença:** disponível para pedidos entregues; modelo mais caro exige confirmação de recebimento da diferença (Pix, Dinheiro ou Cartão) gravando forma/data/responsável em `customer_returns`; modelo mais barato mantém crédito para pedido elegível ou cupom de diferença em dinheiro; mesma peça/outras trocas com película não devolvida cobram o valor da película. Cupom de troca 80 mm reescrito para refletir substituta, película e diferença.
+- Migração aditiva `returns_film_default_payment_20270102.sql` (+ rollback), preservando o último valor histórico de película (R$ 1,50) como padrão inicial.
+
+### Fixed
+- **Lista de compras com estoque negativo:** mantém o saldo negativo (ex.: `-3`), calcula o livre sinalizado e inclui a dívida de estoque na quantidade a comprar (mínimo 3 com estoque -3 → comprar 6). Documento de reposição registra a necessidade correta.
+- **Película em telas:** detecção não confunde mais Câmera frontal, lentes/vidros de câmera ou películas/protetores com tela; `PUT /api/returns/settings` corrigido (UUID de auditoria) e agora salva o valor padrão da película preservando compatibilidade; conclusão de troca com diferença paga/zero não exige cupom de reembolso.
+- **Auditoria transacional (55 verificações, rollback):** vendas negativas `0 → -1 → -2 → -3` com aprovação (e bloqueio 409 sem aprovação), devolução `-3 → -2`, lista de compras/necessidade 6, devolução com película (R$ 50 − R$ 3,75 = R$ 46,25; R$ 50 − R$ 1,50 = R$ 48,50), troca modelo mais caro R$ 52,50 com pagamento, troca modelo mais barato com crédito R$ 37,50 e cupom de diferença, fila/lista de trocas com fornecedor e ressarcimento de telas; UI validada em navegador autenticado sem gravar dados.
+- Documentação `DEVOLUCOES_TROCAS_PELICULA_AUDITORIA_20270102.md`, patches versionados e backup `/home/backups/atualpecas/devolucoes-pelicula-20270102/`.
+
 ## [1.4.5] - 2027-01-02
 
 ### Changed

@@ -1,0 +1,26 @@
+--- a/access-admin.js
++++ b/access-admin.js
+@@ -244,7 +244,7 @@
+   const canSync = (!window.panelAuth || window.panelAuth.can('inventory:sync.manage')) && !databaseAuthority;
+   const quickActions = `<section class="settings-quick-actions" aria-label="Ações do painel"><div><h3>Ações do painel</h3><p class="sub">Comandos administrativos concentrados em um único local.</p></div><div class="settings-quick-action-row">${canSync ? '<button class="primary" type="button" onclick="syncSheets()">Sincronizar planilha</button>' : ''}<button class="secondary" type="button" onclick="render()">Atualizar painel</button></div></section>`;
+   const backupActions = window.panelAuth?.user?.login_mode === 'admin' ? `<section class="return-settings-form"><h3>Backup</h3><p class="sub">Baixe o banco comercial completo em formato recuperável, com vendas, clientes, estoque, pedidos de todas as situações e contas de usuários. Guarde o arquivo em local privado; a restauração é feita por procedimento técnico.</p><div class="toolbar"><button class="primary" type="button" onclick="downloadCommercialBackup('full',this)">Baixar backup recuperável</button><button class="secondary" type="button" onclick="downloadCommercialBackup('sales',this)">Baixar vendas e clientes</button><button class="secondary" type="button" onclick="downloadCommercialBackup('products',this)">Baixar produtos</button></div></section>` : '';
+-  const refundForm = `<form class="return-settings-form" onsubmit="saveReturnRefundSettings(event)"><h3>Devoluções e reembolsos</h3><label class="access-permission-check"><input type="checkbox" name="refund_requires_manager_approval" ${settings.refund_requires_manager_approval ? 'checked' : ''}><span>Exigir autorização de gerente antes de imprimir e pagar cupom de reembolso</span></label><p class="sub">Desmarcado: vendedores podem emitir, imprimir e validar o pagamento de uma devolução aprovada. Marcado: o cupom fica pendente até a autorização de quem tiver essa permissão.</p><button class="primary" type="submit">Salvar configuração de reembolso</button></form>`;
++  const refundForm = `<form class="return-settings-form" onsubmit="saveReturnRefundSettings(event)"><h3>Devoluções e reembolsos</h3><label class="access-permission-check"><input type="checkbox" name="refund_requires_manager_approval" ${settings.refund_requires_manager_approval ? 'checked' : ''}><span>Exigir autorização de gerente antes de imprimir e pagar cupom de reembolso</span></label><p class="sub">Desmarcado: vendedores podem emitir, imprimir e validar o pagamento de uma devolução aprovada. Marcado: o cupom fica pendente até a autorização de quem tiver essa permissão.</p><label class="field-label">Valor padrão da película não devolvida em telas (R$)<input class="input" name="screen_film_charge_default" type="number" min="0" step="0.01" value="${esc(Number(settings.screen_film_charge_default || 0).toFixed(2))}"></label><p class="sub">Usado para preencher as próximas devoluções e trocas de tela. Também é atualizado automaticamente quando o atendente confirma um novo valor.</p><button class="primary" type="submit">Salvar configuração de reembolso</button></form>`;
+   const authorityNote = databaseAuthority ? '<section class="return-settings-form"><h3>Catálogo comercial do painel</h3><p class="sub">Fonte ativa: banco de dados do painel. A importação das planilhas está pausada; alterações comerciais devem ser feitas neste sistema. O atendimento automático do WhatsApp continua independente.</p></section>' : '';
+   return page([
+     show('general') ? quickActions + (window.panelAuth?.user?.login_mode === 'admin'
+@@ -467,8 +467,13 @@
+ async function saveReturnRefundSettings(event) {
+   event.preventDefault();
+   const form = event.currentTarget;
++  const filmValue = Number(String(form.elements.screen_film_charge_default?.value || '0').replace(',', '.'));
++  if (!Number.isFinite(filmValue) || filmValue < 0) return showToast('Informe um valor válido para a película.');
+   try {
+-    const saved = await api('/api/returns/settings', { method: 'PUT', body: JSON.stringify({ refund_requires_manager_approval: form.elements.refund_requires_manager_approval.checked }) });
++    const saved = await api('/api/returns/settings', { method: 'PUT', body: JSON.stringify({
++      refund_requires_manager_approval: form.elements.refund_requires_manager_approval.checked,
++      screen_film_charge_default: filmValue
++    }) });
+     showToast(saved.refund_requires_manager_approval ? 'Autorização gerencial ativada para novos cupons.' : 'Vendedores podem emitir e validar novos cupons aprovados.');
+     render();
+   } catch (error) { showToast(error.message); }
