@@ -1,0 +1,25 @@
+--- a/whatsapp_canais_ui.py
++++ b/whatsapp_canais_ui.py
+@@ -326,15 +326,15 @@
+   display:flex;position:relative;justify-self:stretch;
+ }
+ body.embedded .phone::before,body.embedded .phone::after{display:none!important}
+-body.embedded .phone > .ip-btn{display:block;position:absolute;width:.55cqw;border-radius:.35cqw;border:.07cqw solid #1b1e20;
++body.embedded .phone > .ip-btn{display:block;position:absolute;width:.38cqw;border-radius:.26cqw;border:.05cqw solid #1b1e20;
+   background:linear-gradient(90deg,#2a2d30 0%,#8d9296 26%,#eef1f3 48%,#9da2a6 70%,#303437 100%);
+-  box-shadow:inset .06cqw 0 .12cqw #ffffff99,inset -.06cqw 0 .12cqw #00000055,.22cqw .28cqw .4cqw #00000066;
++  box-shadow:inset .04cqw 0 .08cqw #ffffff99,inset -.04cqw 0 .08cqw #00000055,.1cqw .14cqw .22cqw #00000055;
+   pointer-events:none;z-index:2}
+-body.embedded .phone > .ip-btn.ip-action{left:-.72cqw;top:7.2%;height:1.9cqw}
+-body.embedded .phone > .ip-btn.ip-vol-up{left:-.72cqw;top:11.2%;height:4.1cqw}
+-body.embedded .phone > .ip-btn.ip-vol-down{left:-.72cqw;top:17.6%;height:4.1cqw}
+-body.embedded .phone > .ip-btn.ip-power{right:-.72cqw;top:14%;height:7.2cqw}
+-body.embedded .phone > .ip-btn.ip-camera{right:-.62cqw;top:39%;height:4.4cqw;width:.46cqw;
++body.embedded .phone > .ip-btn.ip-action{left:-.46cqw;top:7.2%;height:1.9cqw}
++body.embedded .phone > .ip-btn.ip-vol-up{left:-.46cqw;top:11.2%;height:4.1cqw}
++body.embedded .phone > .ip-btn.ip-vol-down{left:-.46cqw;top:17.6%;height:4.1cqw}
++body.embedded .phone > .ip-btn.ip-power{right:-.46cqw;top:14%;height:7.2cqw}
++body.embedded .phone > .ip-btn.ip-camera{right:-.38cqw;top:39%;height:4.4cqw;width:.32cqw;
+   background:linear-gradient(90deg,#232628,#a7acb0 35%,#e3e6e8 52%,#8b9094 72%,#2a2d30 100%)}
+ @media(max-width:520px){body.embedded .phone > .ip-btn.ip-camera{display:none}}
+ body.embedded .display{

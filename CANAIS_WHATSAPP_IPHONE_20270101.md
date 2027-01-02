@@ -125,3 +125,8 @@
   - Coletor: 4 mensagens de serviço no outbox (dentro dos 1.000 grátis) → **R$ 0,00**
 - Subtítulo atualizado: “30 dias · custo est. serviço R$ 0,035/msg (1.000 grátis/mês)”; tooltip detalha mensagens de serviço, franquia, cobradas e tarifa.
 - Patch: `coletor-windows-20261231/canais_whatsapp_custo_servico_20270101.patch`; backup `/home/backups/atualpecas/canais-custo-servico-20270101/`.
+
+## Revisão 15 — botões laterais menos salientes (01/01/2027)
+
+- Reduzida a saliência dos botões laterais: largura `0,55cqw` → `0,38cqw` (câmera `0,46` → `0,32`), deslocamento para fora `-0,72cqw` → `-0,46cqw` (câmera `-0,38`), borda e sombra menores — agora ficam quase rentes à lateral metálica.
+- Patch: `coletor-windows-20261231/canais_whatsapp_botoes_reduzidos_20270101.patch`; backup `/home/backups/atualpecas/canais-botoes-reduzidos-20270101/`.
