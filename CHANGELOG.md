@@ -3,6 +3,14 @@
 Formato inspirado em Keep a Changelog e Versionamento Semântico (SemVer).
 Escopo deste changelog: painel operacional (`atual-pecas-basic`), atendimento automático (Canais WhatsApp/WA4) e coletor de impressão.
 
+## [1.2.2] - 2027-01-01
+
+### Fixed
+- Restaurado o CSS completo `fiori-launchpad-automatico.css` em produção (o container estava com uma cópia antiga de 7 KB), reativando as regras de layout dos 4 iPhones.
+- Ajustada a altura do iframe dos Canais WhatsApp para `calc(100dvh - 220px)` (min 360px / max 760px; ≤640px: `calc(100dvh - 240px)`), eliminando as barras de rolagem externa e interna; cache-busting no `index.html` atualizado para `rev=fiori-automatico-20270101-v16`.
+- Movido o resumo (`Total dos 4 canais` + `Valor estimado para usar a API Oficial do WhatsApp`) e a explicação do cálculo para **abaixo dos 4 iPhones**, mantendo centralização e espaço de uma linha.
+- Documentação revisões 25 e 26 em `CANAIS_WHATSAPP_IPHONE_20270101.md`; patch `canais_whatsapp_sem_scroll_v2_20270102.patch`; backup `/home/backups/atualpecas/canais-resumo-abaixo-20270102/`.
+
 ## [1.2.1] - 2027-01-01
 
 ### Changed

@@ -216,3 +216,15 @@
   - **atualizado**: margin/gap reduzidos.
 - Verificado: health `200 {"status":"ok","sessions":4}`; layout sem scroll esperado.
 - Patch: `coletor-windows-20261231/canais_whatsapp_sem_scroll_20270102.patch`; backup `/home/backups/atualpecas/canais-no-scroll-20270102/`.
+
+## Revisão 25 — correção definitiva de altura (sem rolagem) (02/01/2027)
+
+- **Causa:** o CSS completo do Fiori (`fiori-launchpad-automatico.css`, 17.980 bytes) havia sido sobrescrito no container por uma cópia antiga de 7 KB, perdendo as regras de largura/altura dos canais; além disso, a última regra de altura do iframe ainda usava `calc(100dvh - 178px)`, que deixava o conteúdo ultrapassar o `main` em ~38px e exibia barra de rolagem.
+- **Correção:** restaurado o CSS completo e ajustada a regra final do iframe para `height: calc(100dvh - 220px)`, `min-height: 360px`, `max-height: 760px` (e `calc(100dvh - 240px)` em telas ≤640px). Cache-busting atualizado no `index.html` para `fiori-launchpad-automatico.css?rev=fiori-automatico-20270101-v16`.
+- Verificado no navegador (1116×934): `outerScrollables=[]`, `innerScrollables=[]`, `innerDoc=[714,714]`, 4 iPhones sem clipping; `atualizado` centralizado abaixo dos aparelhos. Teste de largura 678px com altura 380px: conteúdo interno 370px, sem rolagem.
+- Patch: `coletor-windows-20261231/canais_whatsapp_sem_scroll_v2_20270102.patch`; backup `/home/backups/atualpecas/canais-resumo-abaixo-20270102/`.
+
+## Revisão 26 — resumo movido para abaixo dos iPhones (02/01/2027)
+
+- A linha-resumo (`30 dias · Total dos 4 canais: ... · Valor estimado para usar a API Oficial do WhatsApp: ...`) e a explicação do cálculo foram movidas para **abaixo dos 4 iPhones**, dentro do painel Canais (continuam centralizadas, com uma linha de espaço entre os textos).
+- Verificado no navegador: `atualizado.y=478` após `phonesBottom=468`, texto centralizado, sem rolagem externa/interna.

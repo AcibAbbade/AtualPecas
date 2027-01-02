@@ -416,7 +416,7 @@
 /* Canais WhatsApp embutido no Fiori: usa a altura restante da viewport */
 html#atual-pecas-ui body #app .settings-workspace.automatic-fiori-launchpad .management-channel-card iframe {
   flex: 0 0 auto !important;
-  height: calc(100dvh - 205px) !important;
+  height: calc(100dvh - 200px) !important;
   min-height: 330px !important;
   max-height: 780px !important;
 }
@@ -464,11 +464,11 @@ html#atual-pecas-ui body #app .settings-workspace.automatic-fiori-launchpad .man
 }
 html#atual-pecas-ui body #app .settings-workspace.automatic-fiori-launchpad .management-channel-card iframe {
   width: 100% !important; background: transparent !important;
-  height: calc(100dvh - 178px) !important;
-  min-height: 348px !important; max-height: 800px !important;
+  height: calc(100dvh - 220px) !important;
+  min-height: 360px !important; max-height: 760px !important;
 }
 @media (max-width: 640px) {
-  html#atual-pecas-ui body #app .settings-workspace.automatic-fiori-launchpad .management-channel-card iframe { height: 500px !important; }
+  html#atual-pecas-ui body #app .settings-workspace.automatic-fiori-launchpad .management-channel-card iframe { height: calc(100dvh - 240px) !important; min-height: 300px !important; }
 }
 
 

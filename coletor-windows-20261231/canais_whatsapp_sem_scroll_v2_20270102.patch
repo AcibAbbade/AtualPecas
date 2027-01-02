@@ -1,0 +1,128 @@
+diff --git a/coletor-windows-20261231/static/fiori-launchpad-automatico.css b/coletor-windows-20261231/static/fiori-launchpad-automatico.css
+index 664d40e..ae66093 100644
+--- a/coletor-windows-20261231/static/fiori-launchpad-automatico.css
++++ b/coletor-windows-20261231/static/fiori-launchpad-automatico.css
+@@ -416,7 +416,7 @@
+ /* Canais WhatsApp embutido no Fiori: usa a altura restante da viewport */
+ html#atual-pecas-ui body #app .settings-workspace.automatic-fiori-launchpad .management-channel-card iframe {
+   flex: 0 0 auto !important;
+-  height: calc(100dvh - 205px) !important;
++  height: calc(100dvh - 200px) !important;
+   min-height: 330px !important;
+   max-height: 780px !important;
+ }
+@@ -464,11 +464,11 @@ html#atual-pecas-ui body #app .settings-workspace.automatic-fiori-launchpad .man
+ }
+ html#atual-pecas-ui body #app .settings-workspace.automatic-fiori-launchpad .management-channel-card iframe {
+   width: 100% !important; background: transparent !important;
+-  height: calc(100dvh - 178px) !important;
+-  min-height: 348px !important; max-height: 800px !important;
++  height: calc(100dvh - 220px) !important;
++  min-height: 360px !important; max-height: 760px !important;
+ }
+ @media (max-width: 640px) {
+-  html#atual-pecas-ui body #app .settings-workspace.automatic-fiori-launchpad .management-channel-card iframe { height: 500px !important; }
++  html#atual-pecas-ui body #app .settings-workspace.automatic-fiori-launchpad .management-channel-card iframe { height: calc(100dvh - 240px) !important; min-height: 300px !important; }
+ }
+ 
+ 
+diff --git a/coletor-windows-20261231/static/index.html b/coletor-windows-20261231/static/index.html
+index 21e572e..10c2813 100644
+--- a/coletor-windows-20261231/static/index.html
++++ b/coletor-windows-20261231/static/index.html
+@@ -463,7 +463,7 @@ body.panel-authenticated:not(.panel-mobile-stock-mode) #app .shopping-page .shop
+ <script src="/static/bot-panel.js?rev=fiori-automatico-20270101"></script>
+   <script src="/static/compact-numbers.js?rev=20261205-v1"></script>
+ <link rel="stylesheet" href="/static/lookup-controls.css?rev=20261206-colunas">
+-<link rel="stylesheet" href="/static/fiori-launchpad-automatico.css?rev=fiori-automatico-20270101-v15">
++<link rel="stylesheet" href="/static/fiori-launchpad-automatico.css?rev=fiori-automatico-20270101-v16">
+ <link rel="stylesheet" href="/static/settings-organize.css?rev=settings-organize-20270101-v2">
+ <script src="/static/lookup-controls.js?rev=20261206-colunas-v2"></script>
+   <script src="/static/print-agent.js?rev=logs-impressao-20270101"></script>
+diff --git a/coletor-windows-20261231/whatsapp_canais_ui.py b/coletor-windows-20261231/whatsapp_canais_ui.py
+index 920e819..bc6fa7e 100644
+--- a/coletor-windows-20261231/whatsapp_canais_ui.py
++++ b/coletor-windows-20261231/whatsapp_canais_ui.py
+@@ -341,13 +341,13 @@ body.embedded{background:transparent!important}
+ body.embedded .channel-panel[data-channel-panel="channels"]{container-type:inline-size;background:transparent!important}
+ body.embedded .wrap{
+   grid-template-columns:repeat(4,minmax(0,1fr));
+-  gap:2.25cqw;
+-  padding:.7cqw 1.5cqw .9cqw;
++  gap:1.5cqw;
++  padding:.5cqw 1cqw .7cqw;
+   align-items:start;
+ }
+ body.embedded .phone{
+   width:100%;max-width:none;min-height:0;aspect-ratio:9 / 18.5;
+-  padding:.42cqw;border-radius:14.5% / 7.2%;
++  padding:.35cqw;border-radius:14.5% / 7.2%;
+   background:linear-gradient(105deg,#3b3f42 0%,#e2e5e7 5%,#8b9094 14%,#f7f9fa 32%,#9aa0a4 55%,#33373a 78%,#d8dbdd 94%,#4a4e51 100%);
+   box-shadow:inset 0 0 0 .1cqw #ffffffcc,inset 0 0 0 .26cqw #101214,inset 0 0 0 .4cqw #3c4043,.55cqw .8cqw 1.25cqw #14181c55;
+   display:flex;position:relative;justify-self:stretch;
+@@ -366,11 +366,11 @@ body.embedded .phone > .ip-btn.ip-camera{right:-.38cqw;top:39%;height:4.4cqw;wid
+ @media(max-width:520px){body.embedded .phone > .ip-btn.ip-camera{display:none}}
+ body.embedded .display{
+   width:100%;border:.42cqw solid #08090a;border-radius:12% / 6%;
+-  padding:1.2cqw 1.5cqw 1.35cqw;gap:.55cqw;flex:1;min-width:0;min-height:0;overflow:hidden;
++  padding:1cqw 1.2cqw 1.1cqw;gap:.45cqw;flex:1;min-width:0;min-height:0;overflow:hidden;
+   box-shadow:inset 0 0 0 .1cqw #2a2c2e,inset 0 .2cqw .8cqw #00000022;
+ }
+ body.embedded .notch{
+-  width:5.8cqw;height:1.22cqw;margin:.15cqw auto .55cqw;border:.18cqw solid #050607;border-radius:5cqw;
++  width:5.8cqw;height:1.22cqw;margin:.1cqw auto .4cqw;border:.18cqw solid #050607;border-radius:5cqw;
+   background:radial-gradient(circle at 86% 50%,#7188a2 0 .26cqw,#1a2838 .42cqw .72cqw,transparent 1.0cqw),linear-gradient(#050607,#202325);
+   box-shadow:inset 0 .1cqw .15cqw #ffffff33,0 .16cqw 0 #ffffff55;
+ }
+@@ -379,13 +379,13 @@ body.embedded .nome{font-size:1.4cqw;line-height:1.15;font-weight:700}
+ body.embedded .telefone{font-size:1cqw}
+ body.embedded .pill{font-size:1.05cqw;gap:.45cqw;line-height:1.2}
+ body.embedded .pill i{width:.75cqw;height:.75cqw}
+-body.embedded .avatar{width:12.8cqw;height:12.8cqw;margin:1cqw auto 1.2cqw;border:.2cqw solid #707477;box-shadow:0 .35cqw .8cqw #0000002e}
++body.embedded .avatar{width:12.8cqw;height:12.8cqw;margin:.8cqw auto 1cqw;border:.2cqw solid #707477;box-shadow:0 .35cqw .8cqw #0000002e}
+ body.embedded .avatar svg,.body.embedded .avatar .fallback{width:7.8cqw;height:7.8cqw;max-width:80%;max-height:80%}
+ body.embedded .tag .numero{text-transform:none;letter-spacing:0;font-weight:600;font-size:.92cqw;color:#3d464c;white-space:nowrap}
+ body.embedded .cost{display:flex;align-items:baseline;justify-content:space-between;gap:.4cqw;border-top:1px solid var(--line);padding-top:.45cqw}
+ body.embedded .cost small{font-size:.6cqw;line-height:1.1}
+ body.embedded .cost strong{font-size:1.02cqw;white-space:nowrap;font-variant-numeric:tabular-nums}
+-body.embedded .bubble{padding:.85cqw 1.05cqw;font-size:1.02cqw;line-height:1.2;border-radius:1.15cqw;gap:.15cqw .5cqw;max-width:94%;border:1px solid #c9d6e0;background:linear-gradient(180deg,#ffffff,#f2f7fb);box-shadow:0 .22cqw .55cqw #12304b14}
++body.embedded .bubble{padding:.75cqw .95cqw;font-size:1.02cqw;line-height:1.2;border-radius:1.15cqw;gap:.15cqw .5cqw;max-width:94%;border:1px solid #c9d6e0;background:linear-gradient(180deg,#ffffff,#f2f7fb);box-shadow:0 .22cqw .55cqw #12304b14}
+ body.embedded .bubble b{font-size:1.06cqw;color:#23435a;letter-spacing:.02em}
+ body.embedded .bubble small{font-size:.78cqw;line-height:1.1;color:#5d6b75;font-weight:700;text-transform:uppercase;letter-spacing:.05em}
+ body.embedded .bubble .n{font-size:1.68cqw}
+@@ -394,19 +394,19 @@ body.embedded .bubble .n{color:#0b5c8f}
+ body.embedded .bubble.resp{background:linear-gradient(180deg,#eaf7ec,#d6eed9);border-color:#a9d6ae;box-shadow:0 .22cqw .55cqw #1b5e2014}
+ body.embedded .bubble.resp b,body.embedded .bubble.resp .n{color:#1b5e20}
+ body.embedded .bubble::before,body.embedded .bubble::after{display:none!important}
+-body.embedded .total{padding-top:.5cqw;gap:.4cqw}
++body.embedded .total{padding-top:.4cqw;gap:.3cqw}
+ body.embedded .total small{font-size:.64cqw;line-height:1.15;white-space:nowrap}
+-body.embedded .acoes{gap:.45cqw}
++body.embedded .acoes{gap:.35cqw}
+ body.embedded .acoes button{font-size:.9cqw;font-weight:700;padding:.55cqw .6cqw;min-height:2.55cqw;line-height:1.15;border-radius:.6cqw;border:1px solid #b8c4cc;background:linear-gradient(#fff,#eef2f4);color:#243b4c;box-shadow:0 .12cqw .25cqw #00000012;white-space:nowrap}
+ body.embedded .acoes button.des{color:#a52826;border-color:#e2bab9;background:linear-gradient(#fff,#fdf3f3)}
+-body.embedded .receiver-actions{gap:.4cqw;grid-template-columns:repeat(2,minmax(0,1fr))}
++body.embedded .receiver-actions{gap:.35cqw;grid-template-columns:repeat(2,minmax(0,1fr))}
+ body.embedded .receiver-actions button{min-height:2.5cqw;font-size:.8cqw;padding:.35cqw .25cqw;line-height:1.1}
+ body.embedded .receiver-pairing{font-size:.9cqw}
+ body.embedded .receiver-pairing img{max-width:9cqw;margin:.5cqw auto 0;padding:.3cqw}
+ .period-bar{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin:.1rem .45rem .25rem}
+ .period-bar label{font-size:.68rem;font-weight:700;color:#4b555c}
+ .period-bar select{font-family:inherit;font-size:.68rem;font-weight:700;color:#0b5c8f;background:#fff;border:1px solid #b8cfe0;border-radius:14px;padding:.12rem .55rem;min-height:1.6rem;cursor:pointer}
+-body.embedded .atualizado{margin:.1rem .45rem .3rem;font-size:.66rem;line-height:1.28;color:#3f4a52;display:flex;flex-direction:column;align-items:center;text-align:center;gap:1.3em}
++body.embedded .atualizado{margin:.2rem .35rem .25rem;font-size:.6rem;line-height:1.2;color:#3f4a52;display:flex;flex-direction:column;align-items:center;text-align:center;gap:1em}
+ body.embedded .atualizado .resumo{font-weight:700;color:#23435a}
+ body.embedded .atualizado .resumo b{color:#0b5c8f;font-variant-numeric:tabular-nums}
+ body.embedded .atualizado .resumo .custo{color:#1b5e20;font-variant-numeric:tabular-nums}
+@@ -439,9 +439,9 @@ body.embedded .log{max-height:calc(100dvh - 250px)}
+ @media(max-width:460px){.print-agent [data-settings]{grid-template-columns:minmax(0,1fr)}.print-agent [data-settings] .senders,.print-agent [data-settings] button[type=submit]{grid-column:1}.print-agent .acoes button{flex:1 1 100%}}
+ </style><link rel="stylesheet" href="static/panel-notice.css?rev=1"><script src="static/panel-notice.js?rev=1"></script></head><body><div id="toast" class="toast" hidden><span role="status" aria-live="polite"></span><button type="button">Fechar</button></div>
+ <header><h1>Configurações e informações do atendimento dos canais por WhatsApp</h1></header>
+-<p class="atualizado" id="atualizado">Consultando contagens reais…</p>
+ <nav class="channel-tabs" aria-label="Funções do atendimento"><button type="button" data-channel-panel="channels" aria-pressed="true" onclick="switchChannelPanel('channels',this)">Canais</button><button type="button" data-channel-panel="fallbacks" aria-pressed="false" onclick="switchChannelPanel('fallbacks',this)">Fallback</button></nav>
+-<section class="channel-panel" data-channel-panel="channels"><div class="wrap" id="phones"></div></section>
++<section class="channel-panel" data-channel-panel="channels"><div class="wrap" id="phones"></div>
++<p class="atualizado" id="atualizado">Consultando contagens reais…</p></section>
+ <section class="channel-panel fallback" data-channel-panel="fallbacks" hidden><h2>Auditoria de fallbacks <span class="fallback-tools"><button type="button" onclick="abrirGestaoFallbacks()">Gerir respostas do bot</button><button class="limpar" onclick="limparFallbacks()">Limpar</button></span></h2>
+ <label>Buscar nos fallbacks recentes <input id="fallback-search" type="search" oninput="renderFallbacks()" placeholder="Gatilho, canal ou número"></label>
+ <div class="log"><table class="logtable"><thead><tr><th>Gatilho</th><th>Resposta / fallback</th><th>Canal</th><th>Data e hora</th></tr></thead><tbody id="log"></tbody></table></div></section>
