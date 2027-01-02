@@ -26,3 +26,10 @@
 - **Moldura mais realista:** gradiente metálico mais contrastado (prata/titânio), anel interno preto, bezel mais fino, ilha dinâmica com lente da câmera, três botões laterais à esquerda (ação + volume) e botão de energia à direita, cantos `14.5% / 7.2%` e sombra externa.
 - **Verificação:** 4 iPhones `150×308px` (proporção 2,06), espaçamento 15px, iframe transparente (`innerBg` transparente) ocupando 700px de largura, `scrollHeight == clientHeight (422)`, nenhum corte/rolagem interna; título e textos legíveis no fundo claro.
 - Backup desta revisão: `/home/backups/atualpecas/canais-iphone-v2-20270101/`; patch `coletor-windows-20261231/canais_whatsapp_iphone_integrado_20270101.patch`.
+
+## Revisão 3 — moldura mais fina (01/01/2027)
+
+- Reduzida a espessura da moldura no modo embutido: padding externo de `.9cqw` → `.42cqw`, bezel da tela de `.72cqw` → `.42cqw` e anéis internos de `.28/.7/.95cqw` → `.1/.26/.4cqw`; botões laterais também mais finos (`.55cqw` → `.4cqw`).
+- Mantidos o gradiente metálico prata/titânio, cantos arredondados, ilha dinâmica com câmera, proporção 9:18,5, espaçamento entre aparelhos e layout integrado à página.
+- Verificado no navegador: 4 iPhones com moldura visivelmente mais fina, sem cortes ou rolagem interna.
+- Patch: `coletor-windows-20261231/canais_whatsapp_iphone_moldura_fina_20270101.patch`; backup `/home/backups/atualpecas/canais-iphone-v3-20270101/`.

@@ -1,0 +1,29 @@
+--- a/whatsapp_canais_ui.py
++++ b/whatsapp_canais_ui.py
+@@ -201,18 +201,18 @@
+ }
+ body.embedded .phone{
+   width:100%;max-width:none;min-height:0;aspect-ratio:9 / 18.5;
+-  padding:.9cqw;border-radius:14.5% / 7.2%;
+-  background:linear-gradient(105deg,#3b3f42 0%,#d7dadc 5%,#7a7f83 14%,#f3f5f6 32%,#8c9195 55%,#2b2f32 78%,#cfd2d4 94%,#4a4e51 100%);
+-  box-shadow:inset 0 0 0 .28cqw #f4f6f7,inset 0 0 0 .7cqw #101214,inset 0 0 0 .95cqw #2c2f32,.75cqw 1.05cqw 1.5cqw #14181c55;
++  padding:.42cqw;border-radius:14.5% / 7.2%;
++  background:linear-gradient(105deg,#3b3f42 0%,#e2e5e7 5%,#8b9094 14%,#f7f9fa 32%,#9aa0a4 55%,#33373a 78%,#d8dbdd 94%,#4a4e51 100%);
++  box-shadow:inset 0 0 0 .1cqw #ffffffcc,inset 0 0 0 .26cqw #101214,inset 0 0 0 .4cqw #3c4043,.55cqw .8cqw 1.25cqw #14181c55;
+   display:flex;position:relative;justify-self:stretch;
+ }
+-body.embedded .phone::before,body.embedded .phone::after{display:block;content:"";position:absolute;width:.55cqw;border-radius:.35cqw;background:linear-gradient(90deg,#2c3033,#cfd2d4,#3a3d40);box-shadow:inset 0 0 0 .08cqw #ffffff66;pointer-events:none}
+-body.embedded .phone::before{left:-.72cqw;top:9%;height:2.4cqw;box-shadow:0 3.7cqw #545759,0 7.9cqw #545759}
+-body.embedded .phone::after{right:-.72cqw;top:16%;height:7.6cqw}
++body.embedded .phone::before,body.embedded .phone::after{display:block;content:"";position:absolute;width:.4cqw;border-radius:.3cqw;background:linear-gradient(90deg,#2c3033,#d7dadc,#3a3d40);box-shadow:inset 0 0 0 .06cqw #ffffff66;pointer-events:none}
++body.embedded .phone::before{left:-.54cqw;top:9%;height:2.1cqw;box-shadow:0 3.5cqw #616467,0 7.5cqw #616467}
++body.embedded .phone::after{right:-.54cqw;top:16%;height:7.2cqw}
+ body.embedded .display{
+-  width:100%;border:.72cqw solid #08090a;border-radius:12% / 6%;
++  width:100%;border:.42cqw solid #08090a;border-radius:12% / 6%;
+   padding:1.35cqw 1.5cqw 1.65cqw;gap:.85cqw;flex:1;min-width:0;min-height:0;overflow:hidden;
+-  box-shadow:inset 0 0 0 .16cqw #2a2c2e,inset 0 .3cqw 1.2cqw #00000022;
++  box-shadow:inset 0 0 0 .1cqw #2a2c2e,inset 0 .2cqw .8cqw #00000022;
+ }
+ body.embedded .notch{
+   width:5.8cqw;height:1.22cqw;margin:.15cqw auto .55cqw;border:.18cqw solid #050607;border-radius:5cqw;
